@@ -527,3 +527,129 @@ export function drawSeal(ctx, x, y, size, text, font) {
   ctx.fillText(chars[1] || '', x + size / 2, y + size * 0.72);
   ctx.restore();
 }
+
+// 瘦马（可带骑者），dir: 1 朝右，-1 朝左
+export function drawHorse(ctx, x, y, s, ink, { dir = 1, rider = false, alpha = 1 } = {}) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(dir, 1);
+  ctx.fillStyle = rgba(ink, 0.85 * alpha);
+  ctx.strokeStyle = rgba(ink, 0.85 * alpha);
+  ctx.lineCap = 'round';
+  // 腿：瘦长，前后各一对，略带行走姿态
+  ctx.lineWidth = Math.max(1, s * 0.055);
+  const legs = [[-0.32, -0.04], [-0.22, 0.06], [0.26, -0.05], [0.36, 0.05]];
+  for (const [lx, sw] of legs) {
+    ctx.beginPath();
+    ctx.moveTo(lx * s, -s * 0.52);
+    ctx.quadraticCurveTo((lx + sw) * s, -s * 0.25, (lx + sw * 1.6) * s, 0);
+    ctx.stroke();
+  }
+  // 躯干：瘦，背微塌
+  ctx.beginPath();
+  ctx.moveTo(-s * 0.42, -s * 0.55);
+  ctx.quadraticCurveTo(-s * 0.1, -s * 0.72, s * 0.34, -s * 0.66);
+  ctx.quadraticCurveTo(s * 0.46, -s * 0.55, s * 0.36, -s * 0.46);
+  ctx.quadraticCurveTo(0, -s * 0.4, -s * 0.38, -s * 0.46);
+  ctx.closePath();
+  ctx.fill();
+  // 颈与头：低垂
+  ctx.beginPath();
+  ctx.moveTo(s * 0.3, -s * 0.66);
+  ctx.quadraticCurveTo(s * 0.5, -s * 0.8, s * 0.58, -s * 0.62);
+  ctx.lineTo(s * 0.7, -s * 0.48);
+  ctx.quadraticCurveTo(s * 0.66, -s * 0.42, s * 0.6, -s * 0.47);
+  ctx.quadraticCurveTo(s * 0.48, -s * 0.56, s * 0.38, -s * 0.5);
+  ctx.closePath();
+  ctx.fill();
+  // 尾
+  ctx.lineWidth = Math.max(1, s * 0.04);
+  ctx.beginPath();
+  ctx.moveTo(-s * 0.42, -s * 0.56);
+  ctx.quadraticCurveTo(-s * 0.58, -s * 0.48, -s * 0.54, -s * 0.22);
+  ctx.stroke();
+  if (rider) {
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.12, -s * 0.66);
+    ctx.quadraticCurveTo(-s * 0.08, -s * 1.0, s * 0.02, -s * 1.08);
+    ctx.quadraticCurveTo(s * 0.12, -s * 0.95, s * 0.1, -s * 0.66);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(s * 0.03, -s * 1.15, s * 0.07, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.1, -s * 1.2);
+    ctx.lineTo(s * 0.16, -s * 1.2);
+    ctx.lineTo(s * 0.03, -s * 1.28);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+// 荷叶荷花：叶以透视压扁的墨团表现，花为粉色尖瓣
+export function drawLotus(ctx, rng, cx, cy, spread, count, ink, { blossom = true, alpha = 1 } = {}) {
+  const leafInk = [48, 76, 58];
+  const items = Array.from({ length: count }, () => {
+    const dx = rng.gauss() * spread;
+    const dy = rng.gauss() * spread * 0.18;
+    return { x: cx + dx, y: cy + dy, r: spread * (0.12 + rng() * 0.12) };
+  }).sort((a, b) => a.y - b.y);
+  for (const l of items) {
+    const tall = rng() < 0.35;
+    const ly = tall ? l.y - l.r * (1 + rng() * 1.5) : l.y;
+    if (tall) {
+      ctx.strokeStyle = rgba(leafInk, 0.6 * alpha);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(l.x, l.y);
+      ctx.quadraticCurveTo(l.x + l.r * 0.2, (l.y + ly) / 2, l.x, ly);
+      ctx.stroke();
+    }
+    const g = ctx.createRadialGradient(l.x, ly, 0, l.x, ly, l.r);
+    g.addColorStop(0, rgba(leafInk, 0.75 * alpha));
+    g.addColorStop(0.8, rgba(leafInk, 0.55 * alpha));
+    g.addColorStop(1, rgba(leafInk, 0.15 * alpha));
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.ellipse(l.x, ly, l.r, l.r * (tall ? 0.5 : 0.3), (rng() - 0.5) * 0.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = rgba(ink, 0.25 * alpha);
+    ctx.lineWidth = 0.6;
+    for (let v = 0; v < 6; v++) {
+      const a = (v / 6) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(l.x, ly);
+      ctx.lineTo(l.x + Math.cos(a) * l.r * 0.85, ly + Math.sin(a) * l.r * (tall ? 0.42 : 0.25));
+      ctx.stroke();
+    }
+  }
+  if (!blossom) return;
+  const flowers = Math.max(1, Math.round(count / 3));
+  for (let i = 0; i < flowers; i++) {
+    const l = items[Math.floor(rng() * items.length)];
+    const fx = l.x + (rng() - 0.5) * l.r * 2;
+    const fy = l.y - l.r * (1.6 + rng() * 1.6);
+    ctx.strokeStyle = rgba(leafInk, 0.7 * alpha);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(l.x, l.y);
+    ctx.quadraticCurveTo(fx + l.r * 0.3, (fy + l.y) / 2, fx, fy);
+    ctx.stroke();
+    const pr = l.r * (0.55 + rng() * 0.25);
+    for (let k = -2; k <= 2; k++) {
+      const a = -Math.PI / 2 + k * 0.42;
+      ctx.save();
+      ctx.translate(fx, fy);
+      ctx.rotate(a + Math.PI / 2);
+      ctx.fillStyle = `rgba(222,120,140,${(0.65 + Math.abs(k) * 0.08) * alpha})`;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(-pr * 0.42, -pr * 0.55, 0, -pr);
+      ctx.quadraticCurveTo(pr * 0.42, -pr * 0.55, 0, 0);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+}

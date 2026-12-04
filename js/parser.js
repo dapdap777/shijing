@@ -13,39 +13,43 @@ export const IMAGERY = [
   { key: 'wind', label: '风', chars: '风飒', note: '风动万物' },
   { key: 'water', label: '水', chars: '江河湖水溪泉海波浪川潭浦洲渚涛', note: '水天一色' },
   { key: 'waterfall', label: '瀑', chars: '瀑', words: ['飞流'], note: '飞流直下' },
-  { key: 'boat', label: '舟', chars: '舟船帆棹橹舸', words: ['渔火', '渔舟', '渔'], note: '一叶扁舟' },
+  { key: 'boat', label: '舟', chars: '舟船帆棹橹舸蓑笠', words: ['渔火', '渔舟', '渔'], note: '一叶扁舟' },
   { key: 'bridge', label: '桥', chars: '桥', note: '小桥流水' },
   { key: 'bird', label: '鸟', chars: '鸟禽莺燕鹂雀鸦啼鹜鸭', note: '飞鸟' },
   { key: 'goose', label: '雁', chars: '雁鸿', note: '雁阵' },
   { key: 'crane', label: '鹤', chars: '鹤鹭鸥', note: '白鹤' },
   { key: 'pine', label: '松', chars: '松柏', note: '苍松' },
-  { key: 'willow', label: '柳', chars: '柳', note: '垂柳' },
+  { key: 'willow', label: '柳', chars: '柳', words: ['丝绦', '垂丝', '絮'], note: '垂柳' },
   { key: 'bamboo', label: '竹', chars: '竹篁', note: '修竹' },
   { key: 'maple', label: '枫', chars: '枫', words: ['霜叶', '红叶'], note: '枫红' },
   { key: 'tree', label: '树', chars: '树林木藤枝', note: '点叶树' },
-  { key: 'flower', label: '花', chars: '花梅桃杏李荷莲菊兰', note: '花枝' },
+  { key: 'flower', label: '花', chars: '花梅桃杏李菊兰', words: ['疏影', '暗香'], note: '花枝' },
+  { key: 'lotus', label: '荷', chars: '荷莲藕', note: '接天莲叶' },
   { key: 'pavilion', label: '亭', chars: '亭台楼阁寺塔殿', note: '亭台' },
   { key: 'house', label: '家', chars: '家村舍庐屋', note: '人家' },
   { key: 'person', label: '人', chars: '人客翁君我吾僧樵叟', note: '点景人物' },
-  { key: 'desert', label: '漠', chars: '漠沙塞', note: '大漠' },
+  { key: 'desert', label: '漠', chars: '漠沙', words: ['塞外', '边塞', '出塞', '塞上', '玉门', '阳关'], note: '大漠' },
+  { key: 'horse', label: '马', chars: '马骑', note: '古道瘦马' },
+  { key: 'firefly', label: '萤', chars: '萤', note: '流萤' },
+  { key: 'butterfly', label: '蝶', chars: '蝶', note: '蝶舞' },
   { key: 'bell', label: '钟', chars: '钟磬', note: '钟声' },
 ];
 
 const TIME_WORDS = {
-  night: ['夜', '宵', '星', '更'],
+  night: ['夜', '宵', '星', '三更', '五更', '更深'],
   dusk: ['暮', '夕', '昏', '晚', '斜阳', '落日'],
-  dawn: ['晓', '晨', '曙', '旭', '黎明'],
+  dawn: ['晓', '晨', '曙', '旭', '黎明', '朝雨', '朝霞'],
 };
 
 const SEASON_WORDS = {
-  spring: ['春', '桃', '杏', '燕', '柳', '莺', '鹂'],
-  summer: ['夏', '荷', '莲', '蝉', '蜻蜓'],
-  autumn: ['秋', '枫', '菊', '雁', '霜叶', '落叶', '萧萧'],
+  spring: ['春', '桃', '杏', '燕', '柳', '莺', '鹂', '蝶', '丝绦', '二月', '三月'],
+  summer: ['夏', '荷', '莲', '蝉', '蜻蜓', '萤', '六月'],
+  autumn: ['秋', '枫', '菊', '雁', '霜叶', '落叶', '萧萧', '西风', '枯'],
   winter: ['冬', '雪', '寒', '冰', '腊'],
 };
 
 const MOOD_WORDS = {
-  sad: ['愁', '悲', '泪', '恨', '孤', '独', '寂', '寞', '断肠', '思', '故乡', '离', '别', '老'],
+  sad: ['愁', '悲', '泪', '恨', '孤', '独', '寂', '寞', '断肠', '思', '故乡', '离', '送别', '别离', '告别', '老', '怨'],
   joy: ['喜', '笑', '欢', '乐', '得意', '春风', '好'],
 };
 
@@ -55,9 +59,11 @@ export function parsePoem(raw) {
   const text = (raw || '').trim();
   const tags = {};
   const found = [];
+  // 「二月花」「六月」里的月是月份，不是月亮
+  const scan = text.replace(/[一二三四五六七八九十正腊冬]月/g, '□');
   for (const im of IMAGERY) {
     const hit =
-      [...im.chars].some((c) => text.includes(c)) || (im.words || []).some((w) => text.includes(w));
+      [...im.chars].some((c) => scan.includes(c)) || (im.words || []).some((w) => scan.includes(w));
     tags[im.key] = hit;
     if (hit) found.push(im);
   }
@@ -66,11 +72,15 @@ export function parsePoem(raw) {
   tags.smoke = /孤烟|炊烟|狼烟/.test(text) || (text.includes('烟') && tags.desert);
   if (text.includes('烟') && !tags.smoke) tags.cloud = true;
   tags.fishing = /钓|渔|蓑|笠/.test(text);
+  if (tags.fishing) tags.person = true;
   tags.sunset = /落日|夕阳|斜阳|残阳|日暮|依山尽|夕/.test(text);
   tags.moonset = /月落|残月/.test(text);
   tags.falling = /落|飞|飘|谢/.test(text);
-  if (tags.boat || tags.bridge || tags.waterfall) tags.water = true;
-  if (text.includes('月') && /月[光色]?照/.test(text)) tags.moon = true;
+  if (tags.boat || tags.bridge || tags.waterfall || tags.lotus) tags.water = true;
+  tags.plum = /梅|疏影|暗香/.test(text);
+  // 「荷花」「莲花」的花是荷，不再另画一枝花
+  if (tags.lotus && tags.flower && !/[梅桃杏李菊兰]|疏影|暗香/.test(text) && !/花/.test(text.replace(/[荷莲]花/g, ''))) tags.flower = false;
+  if (tags.willow && !/林|树木/.test(text)) tags.tree = false;
 
   // 天时
   let time = 'day';
@@ -83,7 +93,9 @@ export function parsePoem(raw) {
   let season = null;
   let best = 0;
   for (const [s, words] of Object.entries(SEASON_WORDS)) {
-    const n = count(text, words);
+    // 直接写出的"春夏秋冬"比间接的物候更可信
+    const st = text.replace(/千秋|春秋|秋千/g, '');
+    const n = count(st, words) + count(st, [words[0]]) * 2;
     if (n > best) {
       best = n;
       season = s;
@@ -96,21 +108,72 @@ export function parsePoem(raw) {
   const joy = count(text, MOOD_WORDS.joy);
   const mood = sad > joy ? 'sad' : joy > sad ? 'joy' : 'calm';
 
-  const extra = [];
-  const timeLabel = { night: '夜', dusk: '暮', dawn: '晓', day: '昼' }[time];
-  const seasonLabel = { spring: '春', summer: '夏', autumn: '秋', winter: '冬' }[season];
-  extra.push({ key: 'time', label: timeLabel, note: '天时' });
-  if (seasonLabel) extra.push({ key: 'season', label: seasonLabel, note: '时令' });
-  if (mood !== 'calm') extra.push({ key: 'mood', label: mood === 'sad' ? '愁' : '欢', note: '情绪' });
-
-  return {
+  return finalize({
     text,
     tags,
     time,
     season,
     mood,
-    found,
-    extra,
+    found: found.filter((f) => tags[f.key]),
     seed: hashString(text || '留白'),
-  };
+    variant: 0,
+    overridden: {},
+  });
+}
+
+export const TIMES = { dawn: '晓', day: '昼', dusk: '暮', night: '夜' };
+export const SEASONS = { spring: '春', summer: '夏', autumn: '秋', winter: '冬' };
+
+function finalize(p) {
+  const extra = [{ key: 'time', label: TIMES[p.time], note: p.overridden.time ? '天时 · 已改' : '天时' }];
+  if (p.season) extra.push({ key: 'season', label: SEASONS[p.season], note: p.overridden.season ? '时令 · 已改' : '时令' });
+  if (p.mood !== 'calm') extra.push({ key: 'mood', label: p.mood === 'sad' ? '愁' : '欢', note: '情绪' });
+  return { ...p, extra };
+}
+
+// 变奏：在诗意之外，由读者改换时辰、时令，或换一种构图。
+export function withOverrides(parsed, { time, season, variant = 0 } = {}) {
+  const p = { ...parsed, tags: { ...parsed.tags }, overridden: {} };
+  if (time && TIMES[time] && time !== parsed.time) {
+    p.time = time;
+    p.overridden.time = true;
+    if (time !== 'night' && !parsed.tags.star) p.tags.star = false;
+    if (time === 'dusk' && !p.tags.moon) p.tags.sunset = true;
+    if (time !== 'dusk') p.tags.sunset = false;
+    if (time === 'night' && p.tags.sun && !p.tags.moon) {
+      p.tags.sun = false;
+      p.tags.moon = true;
+    }
+  }
+  if (season && SEASONS[season] && season !== parsed.season) {
+    p.season = season;
+    p.overridden.season = true;
+    if (season === 'winter') {
+      p.tags.snow = true;
+      p.tags.rain = false;
+      p.tags.flower = p.tags.plum;
+    }
+    else if (parsed.season === 'winter' || parsed.tags.snow) p.tags.snow = false;
+  }
+  p.variant = variant;
+  p.seed = variant ? hashString(`${parsed.text}~${variant}`) : parsed.seed;
+  return finalize(p);
+}
+
+// 分享链接：#诗句~夜秋3 —— 汉字直接可读
+export function encodeState(text, { time, season, variant } = {}) {
+  const tail = (time ? TIMES[time] : '') + (season ? SEASONS[season] : '') + (variant ? String(variant) : '');
+  return text + (tail ? '~' + tail : '');
+}
+
+export function decodeState(raw) {
+  const i = raw.lastIndexOf('~');
+  if (i < 0) return { text: raw, opts: {} };
+  const tail = raw.slice(i + 1);
+  const opts = {};
+  for (const [k, v] of Object.entries(TIMES)) if (tail.includes(v)) opts.time = k;
+  for (const [k, v] of Object.entries(SEASONS)) if (tail.includes(v)) opts.season = k;
+  const n = tail.match(/\d+/);
+  if (n) opts.variant = Number(n[0]);
+  return { text: raw.slice(0, i), opts };
 }

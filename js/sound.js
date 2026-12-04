@@ -210,6 +210,41 @@ export class Ambience {
     g.connect(this.reverb);
   }
 
+  // 点画面时的回应：水面是一滴水声 + 一个高音，落墨是一个低沉的拨弦
+  touch(kind) {
+    if (!this.enabled || !this.ctx) return;
+    const { ctx } = this;
+    const t = ctx.currentTime;
+    if (kind === 'water') {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(900, t);
+      o.frequency.exponentialRampToValueAtTime(260, t + 0.12);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.12, t + 0.005);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.25);
+      o.connect(g).connect(this.master);
+      g.connect(this.reverb);
+      o.start(t);
+      o.stop(t + 0.3);
+      const deg = this.scale[3 + Math.floor(Math.random() * 4)];
+      this.pluck(this.root * 2 * Math.pow(2, deg / 12), t + 0.06);
+    } else {
+      this.pluck(this.root / 2 * Math.pow(2, this.scale[Math.floor(Math.random() * 3)] / 12), t);
+    }
+  }
+
+  // 录制时把声景一并接入视频
+  stream() {
+    this.init();
+    if (!this.dest) {
+      this.dest = this.ctx.createMediaStreamDestination();
+      this.master.connect(this.dest);
+    }
+    return this.dest.stream;
+  }
+
   chirp() {
     const { ctx } = this;
     const reps = 2 + Math.floor(Math.random() * 3);

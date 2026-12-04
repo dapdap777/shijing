@@ -28,18 +28,36 @@
 
   <main class="panel" id="panel">
     <form id="form" autocomplete="off">
-      <input id="poem" type="text" maxlength="80" spellcheck="false"
+      <input id="poem" type="text" maxlength="80" spellcheck="false" enterkeyhint="go"
              placeholder="写一句诗，例如：孤舟蓑笠翁，独钓寒江雪" aria-label="诗句" />
       <button type="submit" class="primary" title="落笔（Enter）">落笔</button>
     </form>
     <div class="chips" id="chips" aria-live="polite"></div>
+
+    <div class="vary" role="group" aria-label="变奏">
+      <div class="seg" id="times" role="radiogroup" aria-label="时辰"></div>
+      <div class="seg" id="seasons" role="radiogroup" aria-label="时令"></div>
+      <button type="button" id="variant" class="reroll" title="换一种构图（V）">↻ 换一幅</button>
+    </div>
+
     <nav class="actions">
-      <button type="button" id="random" title="随机一首（R）">🎲 随机一首</button>
-      <button type="button" id="sound" title="声景（S）" aria-pressed="false">🔇 声景</button>
-      <button type="button" id="save" title="保存为图片">🖼 存画</button>
-      <button type="button" id="share" title="复制分享链接">🔗 分享</button>
+      <button type="button" id="openLib" title="诗库（L）"><span aria-hidden="true">📜</span> 诗库</button>
+      <button type="button" id="random" title="随机一首（R）"><span aria-hidden="true">🎲</span> 随机</button>
+      <button type="button" id="sound" title="声景（S）" aria-pressed="false"><span aria-hidden="true">🔇</span> 声景</button>
+      <button type="button" id="save" title="保存为图片"><span aria-hidden="true">🖼</span> 存画</button>
+      <button type="button" id="record" title="录制 8 秒动态画卷"><span aria-hidden="true">⏺</span> 录制</button>
+      <button type="button" id="share" title="复制分享链接"><span aria-hidden="true">🔗</span> 分享</button>
     </nav>
   </main>
+
+  <aside class="library" id="library" aria-label="诗库" hidden>
+    <header>
+      <h2>诗库</h2>
+      <input id="libSearch" type="search" placeholder="搜诗句、诗题或作者" aria-label="搜索诗库" />
+      <button type="button" id="closeLib" class="ghost" aria-label="关闭诗库">✕</button>
+    </header>
+    <ol id="libList"></ol>
+  </aside>
 
   <div class="toast" id="toast" role="status"></div>
 

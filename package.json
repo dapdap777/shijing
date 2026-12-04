@@ -1,0 +1,16 @@
+{
+  "name": "shijing",
+  "version": "1.0.0",
+  "private": true,
+  "description": "诗境 · 一句诗，一幅会呼吸的水墨",
+  "type": "module",
+  "scripts": {
+    "start": "node tests/serve.mjs",
+    "test": "node --test tests/parser.test.mjs",
+    "test:smoke": "node tests/smoke.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  },
+  "license": "MIT"
+}

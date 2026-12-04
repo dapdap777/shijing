@@ -224,5 +224,120 @@ button[aria-pressed="true"] { border-color: rgba(178, 42, 32, 0.5); background: 
   .brand h1 { font-size: 22px; }
   #poem { font-size: 18px; }
   button.primary { font-size: 17px; padding: 0 12px 0 14px; }
-  .actions button { flex: 1 1 calc(50% - 8px); }
+}
+
+/* ---------- 变奏 ---------- */
+.vary {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0 0 10px;
+  flex-wrap: wrap;
+}
+.seg {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  background: rgba(255, 253, 247, 0.5);
+}
+.seg button {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-family: var(--brush);
+  font-size: 17px;
+  padding: 3px 10px;
+  min-width: 36px;
+}
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-checked="true"] { background: var(--ink); color: var(--paper); }
+.seg button.auto { position: relative; }
+.seg button.auto::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 2px;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background: var(--cinnabar);
+}
+.seg button.auto[aria-checked="true"]::after { background: var(--paper); }
+.reroll { font-size: 13px; }
+.reroll b { font-weight: 400; color: var(--cinnabar); margin-left: 2px; }
+
+button.recording { background: var(--cinnabar); color: var(--paper); border-color: transparent; }
+
+/* ---------- 诗库 ---------- */
+.library {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(380px, 100vw);
+  display: flex;
+  flex-direction: column;
+  background: rgba(246, 241, 229, 0.94);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-left: 1px solid var(--line);
+  box-shadow: -20px 0 50px -30px rgba(30, 24, 16, 0.5);
+  z-index: 5;
+  animation: lib-in 0.35s cubic-bezier(.2, .8, .2, 1);
+}
+.library[hidden] { display: none; }
+@keyframes lib-in { from { transform: translateX(40px); opacity: 0; } }
+.library header {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: max(18px, env(safe-area-inset-top)) 18px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.library h2 { margin: 0; font-family: var(--brush); font-weight: 400; font-size: 24px; letter-spacing: 0.15em; }
+.library input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: 16px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: rgba(255, 253, 247, 0.8);
+}
+.library .ghost { width: 36px; height: 36px; padding: 0; border-radius: 50%; }
+.library ol { list-style: none; margin: 0; padding: 8px 10px max(18px, env(safe-area-inset-bottom)); overflow-y: auto; }
+.library li button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  padding: 10px 12px;
+}
+.library li button:hover, .library li button[aria-current="true"] { background: rgba(30, 28, 26, 0.06); }
+.library .t { font-family: var(--brush); font-size: 19px; }
+.library .a { font-size: 12px; color: var(--ink-soft); margin-left: 6px; letter-spacing: 0.1em; }
+.library .l { display: block; font-size: 13px; color: var(--ink-soft); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.library .tags { display: block; margin-top: 4px; font-family: var(--brush); font-size: 13px; color: var(--cinnabar); letter-spacing: 0.2em; }
+.library .empty { padding: 30px 12px; color: var(--ink-soft); font-size: 14px; text-align: center; }
+
+#scroll { cursor: crosshair; touch-action: none; }
+
+/* ---------- 手机：面板更紧凑，意象单行横滑 ---------- */
+@media (max-width: 560px) {
+  .panel { padding: 10px; border-radius: 16px; bottom: max(10px, env(safe-area-inset-bottom)); }
+  .chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 8px 0; min-height: 30px; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chip, .chips .hint { flex: none; }
+  .vary { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-bottom: 8px; }
+  .vary::-webkit-scrollbar { display: none; }
+  .seg, .reroll { flex: none; }
+  .seg button { padding: 3px 8px; min-width: 32px; font-size: 16px; }
+  .actions { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
+  .actions button { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 5px 0; font-size: 11px; }
+  .actions button span { font-size: 16px; }
 }

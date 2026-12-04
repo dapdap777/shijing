@@ -2,7 +2,7 @@
 import { mulberry32, clamp, easeOut } from './rng.js';
 import {
   rgba, makeRidge, paintMountain, drawPine, drawLeafTree, drawBamboo, drawBlossomBranch,
-  drawPavilion, drawCottage, drawBridge, drawFigure, drawSeal, brushStroke,
+  drawPavilion, drawCottage, drawBridge, drawFigure, drawSeal, brushStroke, drawHorse, drawLotus,
 } from './brush.js';
 
 export const FONT = '"Ma Shan Zheng","Zhi Mang Xing","STKaiti","KaiTi","Kaiti SC","楷体",serif';
@@ -25,15 +25,21 @@ const TINTS = {
 };
 
 export class Scene {
-  constructor(canvas, parsed, meta = {}) {
+  constructor(canvas, parsed, meta = {}, { instant = false } = {}) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.parsed = parsed;
     this.meta = meta;
     this.items = [];
-    this.t0 = performance.now();
+    // instant：窗口尺寸变化时直接呈现完成的画，不重播落笔动画
+    this.t0 = performance.now() - (instant ? 30000 : 0);
     this.running = true;
+    this.merged = false;
+    this.pointer = { x: -1e4, y: -1e4, active: false };
+    this.ripples = [];
+    this.drops = [];
     this.build();
+    this.buildInteractive();
     this.loop = this.loop.bind(this);
     this.raf = requestAnimationFrame(this.loop);
   }
@@ -61,9 +67,10 @@ export class Scene {
   build() {
     const { parsed } = this;
     const { tags, time, season, mood } = parsed;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const W = this.canvas.clientWidth;
     const H = this.canvas.clientHeight;
+    // 每幅画约十几张离屏画布：按总像素限制清晰度，避免高分屏 / 手机显存吃紧
+    const dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(4.2e6 / (W * H))));
     this.W = W;
     this.H = H;
     this.dpr = dpr;
@@ -384,14 +391,34 @@ export class Scene {
       ry: this.H * (0.025 + rng() * 0.035),
       v: (4 + rng() * 8) * (rng() < 0.5 ? -1 : 1),
       a: (0.5 + rng() * 0.35) * alphaMul,
+      ox: 0,
+      oy: 0,
     }));
     this.dynamic(z, delay, (ctx, t, a) => {
       const W = this.W;
+      const pt = this.pointer;
       for (const b of blobs) {
         const span = W + b.rx * 2;
-        let x = ((b.x + t * b.v * (0.6 + this.wind)) % span + span) % span - b.rx;
+        const x0 = ((b.x + t * b.v * (0.6 + this.wind)) % span + span) % span - b.rx;
+        const y0 = b.y + Math.sin(t * 0.2 + b.x) * 3;
+        // 指针靠近时，雾团向两侧散开，离开后缓缓合拢
+        let tx = 0;
+        let ty = 0;
+        if (pt.active) {
+          const dx = x0 + b.ox - pt.x;
+          const dy = (y0 + b.oy - pt.y) / (b.ry / b.rx);
+          const d = Math.hypot(dx, dy);
+          if (d < b.rx * 0.9) {
+            const f = 1 - d / (b.rx * 0.9);
+            tx = (dx / (d || 1)) * b.rx * 0.55 * f;
+            ty = (dy / (d || 1)) * b.ry * 1.2 * f;
+          }
+        }
+        b.ox += (tx - b.ox) * 0.06;
+        b.oy += (ty - b.oy) * 0.06;
+        const x = x0 + b.ox;
         ctx.save();
-        ctx.translate(x, b.y + Math.sin(t * 0.2 + b.x) * 3);
+        ctx.translate(x, y0 + b.oy);
         ctx.scale(1, b.ry / b.rx);
         const g = ctx.createRadialGradient(0, 0, 0, 0, 0, b.rx);
         g.addColorStop(0, rgba(p, clamp(b.a * a)));
@@ -445,6 +472,13 @@ export class Scene {
       L.moveTo(x, waterY + 1);
       L.lineTo(x + 40 + rng() * 120, waterY + 1);
       L.stroke();
+    }
+
+    if (parsed.tags.lotus) {
+      const P = this.layer(43, 2.0);
+      const cx = W * (this.layout.bankSide < 0 ? 0.4 : 0.6);
+      const blossom = parsed.season !== 'autumn' && parsed.season !== 'winter';
+      drawLotus(P, rng, cx, waterY + (H - waterY) * 0.26, Math.min(W * 0.3, H * 0.4), /接天|满|无穷/.test(parsed.text) ? 26 : 14, ink, { blossom });
     }
 
     if (parsed.tags.bridge) {
@@ -586,8 +620,14 @@ export class Scene {
     }
     if (tags.willow) this.buildWillow(rng, fg, spot(-inward * U * 0.02), treeH);
 
-    // 人物（无舟时立于岸上）
-    if (tags.person && !tags.boat) {
+    // 古道瘦马：有人则为骑者
+    const rider = tags.horse && (tags.person || /骑/.test(parsed.text));
+    if (tags.horse) {
+      const [x, y] = spot(inward * U * 0.16);
+      drawHorse(fg, x, y + 2, U * 0.07, ink, { dir: -inward, rider });
+    }
+    // 人物（无舟、无马时立于岸上）
+    if (tags.person && !tags.boat && !rider) {
       const [x, y] = spot(inward * U * 0.1);
       drawFigure(fg, x, y + 1, U * 0.035, ink);
     }
@@ -595,9 +635,9 @@ export class Scene {
     // 花枝
     if (tags.flower) {
       const L = this.layer(52, 2.6);
-      const white = winter || /梨|李|白/.test(parsed.text);
+      const white = winter || /梨|李|白梅|白花|雪/.test(parsed.text);
       const petal = /桃|杏/.test(parsed.text) ? [222, 120, 140] : [200, 58, 76];
-      drawBlossomBranch(L, rng, W, H, bankSide, ink, { petal, white });
+      drawBlossomBranch(L, rng, W, H, -layout.textSide, ink, { petal, white });
     }
   }
 
@@ -806,6 +846,67 @@ export class Scene {
     const { W, H, ink, parsed } = this;
     const { tags, season, text } = parsed;
     const wind = this.wind;
+    const low = this.layout.groundY;
+
+    // 流萤：在低处游走、明灭
+    if (tags.firefly || (parsed.time === 'night' && season === 'summer')) {
+      const flies = Array.from({ length: 30 }, () => ({ x: rng() * W, y: low - H * 0.15 + rng() * H * 0.3, p: rng() * 6, f: 0.3 + rng() * 0.5, r: 12 + rng() * 30 }));
+      this.dynamic(66, 2.5, (ctx, t, a) => {
+        for (const f of flies) {
+          const x = f.x + Math.sin(t * f.f + f.p) * f.r;
+          const y = f.y + Math.cos(t * f.f * 1.3 + f.p) * f.r * 0.5;
+          const glow = Math.pow(Math.max(0, Math.sin(t * 1.6 + f.p * 3)), 3) * a;
+          if (glow < 0.02) continue;
+          const g = ctx.createRadialGradient(x, y, 0, x, y, 9);
+          g.addColorStop(0, `rgba(236,244,150,${0.95 * glow})`);
+          g.addColorStop(1, 'rgba(236,244,150,0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(x, y, 9, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      });
+    }
+
+    // 蝶：沿李萨如曲线翩跹
+    if (tags.butterfly) {
+      const side = -this.layout.textSide;
+      const flutter = Array.from({ length: 3 }, (_, i) => ({
+        cx: W * (0.5 + side * (0.12 + rng() * 0.18)), cy: H * (0.45 + rng() * 0.15),
+        ax: W * (0.06 + rng() * 0.06), ay: H * (0.04 + rng() * 0.05), p: rng() * 6, s: 6 + rng() * 4,
+        c: [[226, 168, 60], [236, 236, 226], [200, 80, 70]][i % 3],
+      }));
+      this.dynamic(64, 2.8, (ctx, t, a) => {
+        for (const b of flutter) {
+          const x = b.cx + Math.sin(t * 0.45 + b.p) * b.ax;
+          const y = b.cy + Math.sin(t * 0.9 + b.p * 2) * b.ay;
+          const flap = 0.25 + Math.abs(Math.sin(t * 11 + b.p)) * 0.75;
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.rotate(Math.cos(t * 0.45 + b.p) * 0.4);
+          for (const d of [-1, 1]) {
+            ctx.fillStyle = rgba(b.c, 0.85 * a);
+            ctx.strokeStyle = rgba(ink, 0.6 * a);
+            ctx.lineWidth = 0.6;
+            ctx.beginPath();
+            ctx.ellipse(d * b.s * 0.55 * flap, -b.s * 0.25, b.s * 0.6 * flap, b.s * 0.5, d * 0.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.ellipse(d * b.s * 0.4 * flap, b.s * 0.3, b.s * 0.38 * flap, b.s * 0.32, -d * 0.4, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
+          ctx.strokeStyle = rgba(ink, 0.9 * a);
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.moveTo(0, -b.s * 0.5);
+          ctx.lineTo(0, b.s * 0.5);
+          ctx.stroke();
+          ctx.restore();
+        }
+      });
+    }
     if (tags.rain) {
       const drops = Array.from({ length: 220 }, () => ({ x: rng() * W, y: rng() * H, l: 10 + rng() * 16, v: 480 + rng() * 260, a: 0.08 + rng() * 0.14 }));
       const slant = 0.15 + wind * 0.25;
@@ -905,10 +1006,110 @@ export class Scene {
     drawSeal(L, x + gap - seal / 2 - (meta.author ? -gap * 0.15 : 0) - seal * 0.1, Math.min(lastBottom + size * 0.4, H * 0.82), seal, '诗境', FONT);
   }
 
+  // ---------- 交互 ----------
+  setPointer(x, y, active = true) {
+    this.pointer.x = x;
+    this.pointer.y = y;
+    this.pointer.active = active;
+  }
+
+  // 点画面：落在水上泛起涟漪，落在别处晕开一滴墨。返回落点类型，供声音使用。
+  poke(x, y) {
+    const now = this.now();
+    const { waterY } = this.layout;
+    if (waterY && y > waterY + 4) {
+      this.ripples.push({ x, y, t0: now });
+      if (this.ripples.length > 10) this.ripples.shift();
+      return 'water';
+    }
+    const r = Math.min(this.W, this.H) * (0.035 + Math.random() * 0.035);
+    const blots = Array.from({ length: 7 }, () => ({ dx: (Math.random() - 0.5) * r, dy: (Math.random() - 0.5) * r, k: 0.4 + Math.random() * 0.6 }));
+    this.drops.push({ x, y, r, t0: now, blots });
+    if (this.drops.length > 14) this.drops.shift();
+    return 'ink';
+  }
+
+  now() {
+    return (performance.now() - this.t0) / 1000;
+  }
+
+  buildInteractive() {
+    const ink = this.ink;
+    const L = this.layout;
+    this.dynamic(47, 0, (ctx, t) => {
+      for (const r of this.ripples) {
+        const age = t - r.t0;
+        if (age > 4) continue;
+        const persp = 0.22 + ((r.y - L.waterY) / (this.H - L.waterY)) * 0.18;
+        for (let k = 0; k < 3; k++) {
+          const a2 = age - k * 0.35;
+          if (a2 <= 0) continue;
+          const rad = 6 + a2 * 46;
+          ctx.strokeStyle = rgba(ink, 0.32 * Math.max(0, 1 - a2 / 3.2));
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.ellipse(r.x, r.y, rad, rad * persp, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+    }, 0.01);
+    this.dynamic(76, 0, (ctx, t) => {
+      for (const d of this.drops) {
+        const age = t - d.t0;
+        if (age > 9) continue;
+        const grow = easeOut(age / 2.2);
+        const fade = age < 4 ? 1 : Math.max(0, 1 - (age - 4) / 5);
+        for (const b of d.blots) {
+          const rr = d.r * (0.35 + grow * 0.75) * b.k;
+          const g = ctx.createRadialGradient(d.x + b.dx * grow, d.y + b.dy * grow, 0, d.x + b.dx * grow, d.y + b.dy * grow, rr);
+          g.addColorStop(0, rgba(ink, 0.2 * fade));
+          g.addColorStop(0.7, rgba(ink, 0.12 * fade));
+          g.addColorStop(1, rgba(ink, 0));
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(d.x + b.dx * grow, d.y + b.dy * grow, rr, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = rgba(ink, 0.55 * fade * (1 - grow * 0.6));
+        ctx.beginPath();
+        ctx.arc(d.x, d.y, d.r * 0.16 * (1 + grow * 0.4), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }, 0.01);
+    this.items.sort((a, b) => a.z - b.z);
+    this.revealEnd = Math.max(...this.items.map((it) => it.delay + it.dur));
+  }
+
+  // 落笔动画结束后，把相邻的静态层压成一张，释放其余离屏画布的显存
+  mergeStatic() {
+    const out = [];
+    let run = null;
+    for (const it of this.items) {
+      if (it.canvas) {
+        if (!run) {
+          const c = document.createElement('canvas');
+          c.width = this.pw;
+          c.height = this.ph;
+          run = { z: it.z, delay: 0, dur: 0.01, canvas: c, ctx: c.getContext('2d') };
+          out.push(run);
+        }
+        run.ctx.drawImage(it.canvas, 0, 0);
+        it.canvas.width = it.canvas.height = 0;
+      } else {
+        run = null;
+        out.push(it);
+      }
+    }
+    out.forEach((it) => delete it.ctx);
+    this.items = out;
+    this.merged = true;
+  }
+
   // ---------- 渲染 ----------
   loop(now) {
     if (!this.running) return;
     const t = (now - this.t0) / 1000;
+    if (!this.merged && t > this.revealEnd + 0.5) this.mergeStatic();
     const { ctx } = this;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1;
@@ -932,6 +1133,6 @@ export class Scene {
   }
 
   get revealed() {
-    return (performance.now() - this.t0) / 1000 > 4.6;
+    return this.now() > this.revealEnd;
   }
 }
