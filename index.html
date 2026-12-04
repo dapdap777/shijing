@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>诗境 · ShiJing — 一句诗，一幅会呼吸的水墨</title>
+  <meta name="description" content="输入一句古诗，实时生成会动的水墨山水与古筝声景。纯前端、零依赖。" />
+  <meta name="theme-color" content="#efe8d8" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect x='6' y='6' width='52' height='52' rx='8' fill='%23b22a20'/><text x='32' y='44' font-size='34' text-anchor='middle' fill='%23f4eee0' font-family='serif'>诗</text></svg>" />
+  <!-- 书法字体：非阻塞加载，加载失败时回落到系统楷体 -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="stylesheet" media="print" onload="this.media='all'"
+        href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&family=Noto+Serif+SC:wght@400;600&display=swap" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <canvas id="scroll" aria-label="水墨画卷"></canvas>
+
+  <header class="brand">
+    <span class="seal" aria-hidden="true">诗<br />境</span>
+    <div>
+      <h1>诗境 <small>ShiJing</small></h1>
+      <p>一句诗，一幅会呼吸的水墨</p>
+    </div>
+  </header>
+
+  <button class="ghost corner" id="toggleUi" title="隐藏界面，静赏画面（H）" aria-label="隐藏界面">◐</button>
+
+  <main class="panel" id="panel">
+    <form id="form" autocomplete="off">
+      <input id="poem" type="text" maxlength="80" spellcheck="false"
+             placeholder="写一句诗，例如：孤舟蓑笠翁，独钓寒江雪" aria-label="诗句" />
+      <button type="submit" class="primary" title="落笔（Enter）">落笔</button>
+    </form>
+    <div class="chips" id="chips" aria-live="polite"></div>
+    <nav class="actions">
+      <button type="button" id="random" title="随机一首（R）">🎲 随机一首</button>
+      <button type="button" id="sound" title="声景（S）" aria-pressed="false">🔇 声景</button>
+      <button type="button" id="save" title="保存为图片">🖼 存画</button>
+      <button type="button" id="share" title="复制分享链接">🔗 分享</button>
+    </nav>
+  </main>
+
+  <div class="toast" id="toast" role="status"></div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
