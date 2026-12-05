@@ -1,7 +1,9 @@
-import { parsePoem, withOverrides, encodeState, decodeState, TIMES, SEASONS } from './parser.js';
+import { parsePoem, withOverrides, encodeState, decodeState, scrollSegments, splitLines, TIMES, SEASONS } from './parser.js';
 import { Scene, FONT } from './painter.js';
+import { Stage, SCROLL_STEP, seamMask } from './stage.js';
 import { Ambience } from './sound.js';
 import { POEMS, findPoem } from './poems.js';
+import { LEXICON } from './lexicon.js';
 
 const $ = (s) => document.querySelector(s);
 const canvas = $('#scroll');
@@ -13,11 +15,17 @@ const variantBtn = $('#variant');
 const toast = $('#toast');
 const library = $('#library');
 
+const scrollBtn = $('#scrollMode');
+const cycleBtn = $('#cycle');
+const scrollbar = $('#scrollbar');
+const lexCard = $('#lexCard');
+
 const ambience = new Ambience();
-let scene = null;
+const stage = new Stage(canvas);
 let base = null; // 诗句本身解析出的结果（未经变奏）
-// 当前状态：诗句 + 变奏（时辰 / 时令 / 构图序号）
-const state = { text: '', time: null, season: null, variant: 0 };
+// 当前状态：诗句 + 变奏（时辰 / 时令 / 构图序号）+ 是否长卷
+const state = { text: '', time: null, season: null, variant: 0, scroll: false };
+const horizonOf = (parsed) => (parsed.tags.desert ? 0.66 : 0.58);
 
 function notify(msg, ms = 2400) {
   toast.textContent = msg;
@@ -35,15 +43,49 @@ function renderChips(parsed) {
   chips.append(hint);
   const all = [...parsed.found.map((f) => ({ ...f, meta: false })), ...parsed.extra.map((e) => ({ ...e, meta: true }))];
   all.forEach((item, i) => {
-    const el = document.createElement('span');
-    el.className = 'chip' + (item.meta ? ' meta' : '');
+    const lex = !item.meta && LEXICON[item.key];
+    const el = document.createElement(lex ? 'button' : 'span');
+    el.className = 'chip' + (item.meta ? ' meta' : '') + (lex ? ' lex' : '');
     el.style.animationDelay = `${i * 60}ms`;
     const b = document.createElement('b');
     b.textContent = item.label;
     el.append(b, item.note);
+    if (lex) {
+      el.type = 'button';
+      el.title = '这个意象在诗里意味着什么？';
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        showLexicon(item, el);
+      });
+    }
     chips.append(el);
   });
 }
+
+// ---------- 意象词典 ----------
+function showLexicon(item, anchor) {
+  const lex = LEXICON[item.key];
+  if (!lexCard.hidden && lexCard.dataset.key === item.key) return hideLexicon();
+  lexCard.dataset.key = item.key;
+  lexCard.querySelector('.glyph').textContent = item.label;
+  lexCard.querySelector('.name').textContent = item.note;
+  lexCard.querySelector('.meaning').textContent = lex.meaning;
+  lexCard.querySelector('.line').textContent = lex.line;
+  lexCard.querySelector('.by').textContent = '—— ' + lex.by;
+  lexCard.hidden = false;
+  const panel = $('#panel').getBoundingClientRect();
+  const a = anchor.getBoundingClientRect();
+  const w = lexCard.offsetWidth;
+  lexCard.style.left = `${Math.max(12, Math.min(innerWidth - w - 12, a.left + a.width / 2 - w / 2))}px`;
+  lexCard.style.bottom = `${innerHeight - panel.top + 10}px`;
+}
+function hideLexicon() {
+  lexCard.hidden = true;
+  delete lexCard.dataset.key;
+}
+document.addEventListener('click', (e) => {
+  if (!lexCard.hidden && !lexCard.contains(e.target)) hideLexicon();
+});
 
 // ---------- 变奏控件 ----------
 function segButtons(host, dict, key) {
@@ -57,6 +99,7 @@ function segButtons(host, dict, key) {
     btn.addEventListener('click', () => {
       // 再点一次「诗中原本的」那个，或点已选中的，即回到诗意本身
       state[key] = state[key] === k || base?.[key] === k ? null : k;
+      if (key === 'time') stopCycle();
       render({ keepVariant: true });
     });
     host.append(btn);
@@ -75,6 +118,11 @@ function syncControls(parsed) {
     }
   }
   variantBtn.innerHTML = state.variant ? `↻ 换一幅 <b>${state.variant + 1}</b>` : '↻ 换一幅';
+  const multi = splitLines(state.text).length >= 2;
+  scrollBtn.disabled = !multi;
+  scrollBtn.title = multi ? '长卷：一句一景，右起左行（J）' : '长卷需要两句以上';
+  scrollBtn.setAttribute('aria-pressed', String(state.scroll));
+  scrollbar.hidden = !state.scroll;
 }
 
 // ---------- 作画 ----------
@@ -88,7 +136,7 @@ function ensureGlyphs(text) {
 }
 
 let renderToken = 0;
-async function render({ push = true, instant = false } = {}) {
+async function render({ push = true, instant = false, transition = !instant } = {}) {
   if (!state.text) return;
   const token = ++renderToken;
   const meta = findPoem(state.text) || {};
@@ -96,8 +144,21 @@ async function render({ push = true, instant = false } = {}) {
   if (token !== renderToken) return; // 期间又换了诗，放弃这一幅
   base = parsePoem(state.text);
   const parsed = withOverrides(base, state);
-  scene?.destroy();
-  scene = new Scene(canvas, parsed, meta, { instant });
+  if (state.scroll && splitLines(state.text).length < 2) state.scroll = false;
+  if (state.scroll) {
+    const segs = scrollSegments(state.text, state);
+    const last = segs.length - 1;
+    const horizon = horizonOf(parsed);
+    const progress = instant && stage.mode === 'scroll' ? stage.progress : 0;
+    stage.showScroll(
+      segs.map((sp, i) => (W, H, dpr, o) => new Scene(sp, i === last ? meta : {}, {
+        width: W, height: H, dpr, instant: o.instant, seal: i === last, vignette: false, horizon, inset: W * (1 - SCROLL_STEP),
+      })),
+      { transition, progress },
+    );
+  } else {
+    stage.show((W, H, dpr) => new Scene(parsed, meta, { width: W, height: H, dpr, instant }), { transition });
+  }
   renderChips(parsed);
   syncControls(parsed);
   ambience.setScene(parsed);
@@ -111,7 +172,7 @@ async function render({ push = true, instant = false } = {}) {
 function paint(text, opts = {}) {
   text = (text || '').trim();
   if (!text) return;
-  Object.assign(state, { text, time: null, season: null, variant: 0 }, opts.state || {});
+  Object.assign(state, { text, time: null, season: null, variant: 0, scroll: state.scroll }, opts.state || {});
   render(opts);
 }
 
@@ -123,6 +184,55 @@ function randomPoem() {
 function reroll() {
   state.variant += 1;
   render();
+}
+
+// ---------- 长卷 ----------
+function toggleScroll() {
+  if (scrollBtn.disabled) return notify('长卷需要两句以上的诗');
+  state.scroll = !state.scroll;
+  if (state.scroll) {
+    stopCycle();
+    notify('长卷徐徐展开 · 拖动、滚轮或 ← → 可前后浏览');
+  }
+  render();
+}
+stage.onScroll = (p) => {
+  scrollbar.style.setProperty('--p', p.toFixed(4));
+};
+scrollbar.addEventListener('click', (e) => {
+  if (stage.mode !== 'scroll') return;
+  const r = scrollbar.getBoundingClientRect();
+  // 右为卷首、左为卷尾
+  const p = 1 - (e.clientX - r.left) / r.width;
+  stage.pan((p - stage.progress) * stage.maxCam, { smooth: true });
+});
+
+// ---------- 光阴流转：晓 → 昼 → 暮 → 夜 ----------
+let cycleTimer = null;
+const ORDER = ['dawn', 'day', 'dusk', 'night'];
+function advanceTime() {
+  const cur = state.time || base?.time || 'day';
+  const next = ORDER[(ORDER.indexOf(cur) + 1) % ORDER.length];
+  state.time = next === base?.time ? null : next;
+  render({ push: false });
+}
+function startCycle() {
+  if (state.scroll) {
+    state.scroll = false;
+  }
+  cycleBtn.setAttribute('aria-pressed', 'true');
+  advanceTime();
+  cycleTimer = setInterval(advanceTime, 13000);
+  notify('光阴流转 · 晓、昼、暮、夜，周而复始');
+}
+function stopCycle() {
+  clearInterval(cycleTimer);
+  cycleTimer = null;
+  cycleBtn.setAttribute('aria-pressed', 'false');
+}
+function toggleCycle() {
+  if (cycleTimer) stopCycle();
+  else startCycle();
 }
 
 // ---------- 诗库 ----------
@@ -211,12 +321,83 @@ function download(blob, name) {
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
 
+const toBlob = (c) => new Promise((r) => c.toBlob(r, 'image/png'));
+const breathe = () => new Promise((r) => setTimeout(r, 30));
+
+// 存画：当前画面 / 手机壁纸 / 高清横幅 / 长卷全图
+async function exportImage(kind) {
+  const menu = $('#exportMenu');
+  menu.hidden = true;
+  const meta = findPoem(state.text) || {};
+  let blob;
+  let suffix = '';
+  if (kind === 'view') {
+    blob = await toBlob(canvas);
+  } else if (kind === 'wall' || kind === 'banner') {
+    notify('正在落笔…', 8000);
+    await breathe();
+    const [w, h] = kind === 'wall' ? [1080, 1920] : [2560, 1440];
+    const sc = new Scene(withOverrides(parsePoem(state.text), state), meta, { width: w, height: h, dpr: 1, instant: true, watermark: true });
+    blob = await toBlob(sc.draw());
+    sc.destroy();
+    suffix = kind === 'wall' ? '-壁纸' : '-横幅';
+  } else if (kind === 'scroll') {
+    blob = await exportScroll(meta);
+    suffix = '-长卷';
+  }
+  if (!blob) return notify('存画失败');
+  download(blob, `${fileStem()}${suffix}.png`);
+  notify('画已存好');
+}
+
+// 长卷全图：逐段作画、逐段释放，拼成一幅横幅
+async function exportScroll(meta) {
+  const segs = scrollSegments(state.text, state);
+  const n = segs.length;
+  const H0 = 900;
+  const W0 = 1600;
+  const step = Math.round(W0 * SCROLL_STEP);
+  const pano = document.createElement('canvas');
+  pano.width = step * (n - 1) + W0;
+  pano.height = H0;
+  const pc = pano.getContext('2d');
+  const mask = seamMask(W0, H0, W0 - step);
+  const tmp = document.createElement('canvas');
+  tmp.width = W0;
+  tmp.height = H0;
+  const tc = tmp.getContext('2d');
+  const horizon = horizonOf(withOverrides(parsePoem(state.text), state));
+  for (let i = n - 1; i >= 0; i--) {
+    notify(`正在作长卷 · ${n - i} / ${n}`, 8000);
+    await breathe();
+    const last = i === n - 1;
+    const sc = new Scene(segs[i], last ? meta : {}, { width: W0, height: H0, dpr: 1, instant: true, seal: last, vignette: false, horizon, watermark: last, inset: W0 - step });
+    const frame = sc.draw();
+    const x = (n - 1 - i) * step;
+    if (last) pc.drawImage(frame, x, 0);
+    else {
+      tc.globalCompositeOperation = 'copy';
+      tc.drawImage(frame, 0, 0);
+      tc.globalCompositeOperation = 'destination-in';
+      tc.drawImage(mask, 0, 0);
+      pc.drawImage(tmp, x, 0);
+    }
+    sc.destroy();
+  }
+  const blob = await toBlob(pano);
+  pano.width = 0;
+  return blob;
+}
+
 function save() {
-  canvas.toBlob((blob) => {
-    if (!blob) return notify('存画失败');
-    download(blob, `${fileStem()}.png`);
-    notify('画已存好');
-  });
+  const menu = $('#exportMenu');
+  if (!menu.hidden) return (menu.hidden = true);
+  menu.querySelector('[data-kind="scroll"]').disabled = splitLines(state.text).length < 2;
+  menu.hidden = false;
+  const b = $('#save').getBoundingClientRect();
+  const w = menu.offsetWidth;
+  menu.style.left = `${Math.max(12, Math.min(innerWidth - w - 12, b.left + b.width / 2 - w / 2))}px`;
+  menu.style.bottom = `${innerHeight - b.top + 8}px`;
 }
 
 const canRecord = typeof MediaRecorder !== 'undefined' && typeof canvas.captureStream === 'function';
@@ -240,9 +421,9 @@ async function record() {
     download(new Blob(chunks, { type }), `${fileStem()}.${type.includes('mp4') ? 'mp4' : 'webm'}`);
     notify('动态画卷已录好');
   };
-  // 从头录：重新落笔，让视频包含完整的作画过程
+  // 从头录：重新落笔（长卷则从卷首展开），让视频包含完整的作画过程
   recordBtn.disabled = true;
-  await render({ push: false });
+  await render({ push: false, transition: false });
   recordBtn.disabled = false;
   recorder.start(500);
   let left = 8;
@@ -275,26 +456,38 @@ const local = (e) => {
   return [e.clientX - r.left, e.clientY - r.top];
 };
 let downAt = null;
+let lastX = 0;
 canvas.addEventListener('pointermove', (e) => {
   const [x, y] = local(e);
-  scene?.setPointer(x, y, true);
+  // 长卷里按住拖动是展卷，其余时候是拂云
+  if (downAt && stage.mode === 'scroll') {
+    stage.pan(e.clientX - lastX);
+    lastX = e.clientX;
+    return;
+  }
+  stage.setPointer(x, y, true);
 });
-canvas.addEventListener('pointerleave', () => scene?.setPointer(-1e4, -1e4, false));
+canvas.addEventListener('pointerleave', () => stage.setPointer(-1e4, -1e4, false));
 canvas.addEventListener('pointerdown', (e) => {
   const [x, y] = local(e);
   downAt = { x, y, t: performance.now() };
-  scene?.setPointer(x, y, true);
+  lastX = e.clientX;
+  if (stage.mode !== 'scroll') stage.setPointer(x, y, true);
 });
 canvas.addEventListener('pointerup', (e) => {
   const [x, y] = local(e);
-  // 只把「轻点」当作落墨；拖动是拂云
+  // 只把「轻点」当作落墨；拖动是拂云或展卷
   if (downAt && Math.hypot(x - downAt.x, y - downAt.y) < 10 && performance.now() - downAt.t < 500) {
-    const kind = scene?.poke(x, y);
-    ambience.touch(kind);
+    ambience.touch(stage.poke(x, y));
   }
   downAt = null;
-  if (e.pointerType !== 'mouse') setTimeout(() => scene?.setPointer(-1e4, -1e4, false), 900);
+  if (e.pointerType !== 'mouse') setTimeout(() => stage.setPointer(-1e4, -1e4, false), 900);
 });
+canvas.addEventListener('wheel', (e) => {
+  if (stage.mode !== 'scroll') return;
+  e.preventDefault();
+  stage.pan((Math.abs(e.deltaX) > Math.abs(e.deltaY) ? -e.deltaX : e.deltaY) * 1.2, { smooth: true });
+}, { passive: false });
 
 // ---------- 事件 ----------
 $('#form').addEventListener('submit', (e) => {
@@ -305,7 +498,17 @@ $('#form').addEventListener('submit', (e) => {
 $('#random').addEventListener('click', randomPoem);
 variantBtn.addEventListener('click', reroll);
 soundBtn.addEventListener('click', toggleSound);
-$('#save').addEventListener('click', save);
+$('#save').addEventListener('click', (e) => {
+  e.stopPropagation();
+  save();
+});
+for (const b of document.querySelectorAll('#exportMenu button')) b.addEventListener('click', () => exportImage(b.dataset.kind));
+document.addEventListener('click', (e) => {
+  const menu = $('#exportMenu');
+  if (!menu.hidden && !menu.contains(e.target)) menu.hidden = true;
+});
+scrollBtn.addEventListener('click', toggleScroll);
+cycleBtn.addEventListener('click', toggleCycle);
 recordBtn.addEventListener('click', record);
 $('#share').addEventListener('click', share);
 $('#openLib').addEventListener('click', () => (library.hidden ? openLibrary() : closeLibrary()));
@@ -314,7 +517,12 @@ $('#libSearch').addEventListener('input', (e) => buildLibrary(e.target.value));
 $('#toggleUi').addEventListener('click', () => document.body.classList.toggle('hide-ui'));
 
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && !library.hidden) return closeLibrary();
+  if (e.key === 'Escape') {
+    hideLexicon();
+    $('#exportMenu').hidden = true;
+    if (!library.hidden) closeLibrary();
+    return;
+  }
   if (e.target instanceof HTMLInputElement || e.metaKey || e.ctrlKey || e.altKey) return;
   const actions = {
     h: () => document.body.classList.toggle('hide-ui'),
@@ -322,6 +530,10 @@ document.addEventListener('keydown', (e) => {
     s: toggleSound,
     v: reroll,
     l: () => (library.hidden ? openLibrary() : closeLibrary()),
+    j: toggleScroll,
+    t: toggleCycle,
+    arrowleft: () => stage.pan(stage.W * 0.4, { smooth: true }),
+    arrowright: () => stage.pan(-stage.W * 0.4, { smooth: true }),
     '/': () => {
       document.body.classList.remove('hide-ui');
       input.focus();
@@ -367,7 +579,8 @@ function fromHash() {
 
 window.addEventListener('hashchange', () => {
   const s = fromHash();
-  if (s && encodeState(s.text, s.opts) !== encodeState(state.text, state)) paint(s.text, { push: false, state: s.opts });
+  // 链接完整描述一幅画：没写「卷」就是单幅
+  if (s && encodeState(s.text, s.opts) !== encodeState(state.text, state)) paint(s.text, { push: false, state: { scroll: false, ...s.opts } });
 });
 
 // ---------- 启动：等书法字体就绪（最多 1.5 秒）----------

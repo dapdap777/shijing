@@ -1,8 +1,9 @@
 // 意象解析的单元测试：每条都对应一次真实踩过的误读。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parsePoem, withOverrides, encodeState, decodeState } from '../js/parser.js';
+import { parsePoem, withOverrides, encodeState, decodeState, splitLines, scrollSegments, MAX_SEGMENTS, IMAGERY } from '../js/parser.js';
 import { POEMS } from '../js/poems.js';
+import { LEXICON } from '../js/lexicon.js';
 
 const has = (text, key) => parsePoem(text).tags[key];
 
@@ -102,4 +103,56 @@ test('边界输入不会出错', () => {
 
 test('诗库里每首诗都至少识得一个意象', () => {
   for (const poem of POEMS) assert.ok(parsePoem(poem.text).found.length > 0, poem.title);
+});
+
+test('长卷：按句切分，最多八段', () => {
+  assert.deepEqual(splitLines('千山鸟飞绝，万径人踪灭。\n孤舟蓑笠翁；独钓寒江雪！'), ['千山鸟飞绝', '万径人踪灭', '孤舟蓑笠翁', '独钓寒江雪']);
+  assert.equal(splitLines('山，'.repeat(20)).length, MAX_SEGMENTS);
+  assert.deepEqual(splitLines(''), []);
+});
+
+test('长卷：天时、时令、天气取自整首诗，一卷只有一轮月', () => {
+  const segs = scrollSegments('月落乌啼霜满天，江枫渔火对愁眠。姑苏城外寒山寺，夜半钟声到客船。');
+  assert.equal(segs.length, 4);
+  for (const s of segs) {
+    assert.equal(s.time, 'night');
+    assert.equal(s.season, 'autumn');
+    assert.ok(s.tags.frost, 'frost everywhere');
+    assert.equal(s.count, 4);
+  }
+  assert.ok(segs.filter((s) => s.tags.moon).length <= 1);
+  assert.deepEqual(segs.map((s) => s.index), [0, 1, 2, 3]);
+  assert.equal(new Set(segs.map((s) => s.seed)).size, 4);
+});
+
+test('长卷：「霜叶红于二月花」单拎出来仍是秋，且不画花', () => {
+  const segs = scrollSegments('远上寒山石径斜，白云生处有人家。停车坐爱枫林晚，霜叶红于二月花。');
+  const last = segs[3];
+  assert.equal(last.season, 'autumn');
+  assert.equal(last.tags.flower, false);
+  assert.ok(segs.every((s) => s.tags.mountain), '群山贯穿全卷');
+});
+
+test('长卷：变奏作用于每一段，种子随变奏改变且可复现', () => {
+  const text = '好雨知时节，当春乃发生。';
+  const a = scrollSegments(text, { season: 'winter', variant: 2 });
+  assert.ok(a.every((s) => s.season === 'winter' && s.tags.snow && !s.tags.rain));
+  const b = scrollSegments(text, { season: 'winter', variant: 2 });
+  assert.deepEqual(a.map((s) => s.seed), b.map((s) => s.seed));
+  assert.notDeepEqual(a.map((s) => s.seed), scrollSegments(text).map((s) => s.seed));
+});
+
+test('分享链接：长卷标记「卷」可往返', () => {
+  const raw = encodeState('江枫渔火对愁眠', { time: 'night', scroll: true, variant: 3 });
+  assert.equal(raw, '江枫渔火对愁眠~夜卷3');
+  assert.deepEqual(decodeState(raw).opts, { time: 'night', scroll: true, variant: 3 });
+});
+
+test('意象词典覆盖每一个可识别的意象', () => {
+  const keys = new Set(IMAGERY.map((im) => im.key));
+  for (const k of keys) {
+    const e = LEXICON[k];
+    assert.ok(e, `词典缺少 ${k}`);
+    assert.ok(e.meaning && e.line && e.by, k);
+  }
 });

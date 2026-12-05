@@ -26,7 +26,7 @@ export const IMAGERY = [
   { key: 'flower', label: '花', chars: '花梅桃杏李菊兰', words: ['疏影', '暗香'], note: '花枝' },
   { key: 'lotus', label: '荷', chars: '荷莲藕', note: '接天莲叶' },
   { key: 'pavilion', label: '亭', chars: '亭台楼阁寺塔殿', note: '亭台' },
-  { key: 'house', label: '家', chars: '家村舍庐屋', note: '人家' },
+  { key: 'house', label: '家', chars: '家村舍庐屋', words: ['故乡', '故园', '家乡'], note: '人家' },
   { key: 'person', label: '人', chars: '人客翁君我吾僧樵叟', note: '点景人物' },
   { key: 'desert', label: '漠', chars: '漠沙', words: ['塞外', '边塞', '出塞', '塞上', '玉门', '阳关'], note: '大漠' },
   { key: 'horse', label: '马', chars: '马骑', note: '古道瘦马' },
@@ -161,8 +161,8 @@ export function withOverrides(parsed, { time, season, variant = 0 } = {}) {
 }
 
 // 分享链接：#诗句~夜秋3 —— 汉字直接可读
-export function encodeState(text, { time, season, variant } = {}) {
-  const tail = (time ? TIMES[time] : '') + (season ? SEASONS[season] : '') + (variant ? String(variant) : '');
+export function encodeState(text, { time, season, variant, scroll } = {}) {
+  const tail = (time ? TIMES[time] : '') + (season ? SEASONS[season] : '') + (scroll ? '卷' : '') + (variant ? String(variant) : '');
   return text + (tail ? '~' + tail : '');
 }
 
@@ -173,7 +173,62 @@ export function decodeState(raw) {
   const opts = {};
   for (const [k, v] of Object.entries(TIMES)) if (tail.includes(v)) opts.time = k;
   for (const [k, v] of Object.entries(SEASONS)) if (tail.includes(v)) opts.season = k;
+  if (tail.includes('卷')) opts.scroll = true;
   const n = tail.match(/\d+/);
   if (n) opts.variant = Number(n[0]);
   return { text: raw.slice(0, i), opts };
+}
+
+// ---------- 长卷 ----------
+export const MAX_SEGMENTS = 8;
+
+export function splitLines(text) {
+  return (text || '')
+    .split(/[，。！？；、,.!?;\n]+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .slice(0, MAX_SEGMENTS);
+}
+
+const WEATHER = ['rain', 'snow', 'wind', 'cloud', 'frost'];
+const LANDSCAPE = ['mountain', 'pine', 'tree', 'willow', 'bamboo', 'maple'];
+
+// 把一首诗切成长卷的各段：每句保留自己的意象，
+// 但天时、时令、情绪、天气与水面取自整首诗，使相邻段落的纸色、地平线与雨雪连成一片。
+export function scrollSegments(text, opts = {}) {
+  const whole = withOverrides(parsePoem(text), opts);
+  const lines = splitLines(text);
+  const shown = { moon: false, sun: false };
+  return lines.map((line, i) => {
+    const own = parsePoem(line);
+    const tags = { ...own.tags };
+    // 一卷之中只有一轮月、一个日
+    for (const k of ['moon', 'sun']) {
+      if (tags[k] && shown[k]) tags[k] = false;
+      if (tags[k]) shown[k] = true;
+    }
+    for (const k of WEATHER) tags[k] = whole.tags[k];
+    tags.desert = whole.tags.desert;
+    tags.water = whole.tags.water;
+    if (!own.found.length) for (const k of LANDSCAPE) tags[k] = whole.tags[k];
+    // 群山是全卷的背景；花须整首诗有花才开（「霜叶红于二月花」的花是比喻）
+    if (whole.tags.mountain) tags.mountain = true;
+    if (!whole.tags.flower) tags.flower = false;
+    // 日月只在写到它的那一句出现，但夜色与暮色贯穿全卷
+    if (whole.time !== 'night') tags.star = false;
+    if (whole.tags.sunset && own.tags.sun) tags.sunset = true;
+    return finalize({
+      ...own,
+      tags,
+      time: whole.time,
+      season: whole.season,
+      mood: whole.mood,
+      seed: hashString(`${line}~${i}~${opts.variant || 0}`),
+      variant: opts.variant || 0,
+      overridden: whole.overridden,
+      found: own.found.filter((f) => tags[f.key]),
+      index: i,
+      count: lines.length,
+    });
+  });
 }

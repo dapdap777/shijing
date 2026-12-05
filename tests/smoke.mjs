@@ -1,7 +1,7 @@
 // 冒烟测试：在真实浏览器里把每首内置诗和一批边界输入都画一遍，
 // 检查：无脚本错误、主线程不卡死、画面确实画出了东西、帧率可接受。
 import { createRequire } from 'node:module';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { serve } from './serve.mjs';
 import { POEMS } from '../js/poems.js';
@@ -18,7 +18,13 @@ const EDGE = [
   '，。！？',
   '夜',
 ];
-const cases = [...POEMS.map((p) => ({ name: p.title, text: p.text })), ...EDGE.map((t, i) => ({ name: `edge-${i}`, text: t }))];
+// 长卷：挑几首长短不一、天时不同的诗以长卷模式展开
+const SCROLLS = ['江雪', '枫桥夜泊', '使至塞上', '天净沙·秋思'];
+const cases = [
+  ...POEMS.map((p) => ({ name: p.title, text: p.text })),
+  ...POEMS.filter((p) => SCROLLS.includes(p.title)).map((p) => ({ name: `卷-${p.title}`, text: p.text + '~卷' })),
+  ...EDGE.map((t, i) => ({ name: `edge-${i}`, text: t })),
+];
 const viewports = [
   { name: 'desktop', width: 1280, height: 800 },
   { name: 'phone', width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 },
@@ -77,6 +83,60 @@ for (const vp of viewports) {
     await page.close();
   }
   await context.close();
+}
+
+// 交互：意象词典、拖动长卷、导出三种画幅
+if (!only || 'interact'.includes(only)) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, acceptDownloads: true });
+  await page.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  const t0 = Date.now();
+  const wake = async () => {
+    await page.mouse.move(600 + Math.random() * 40, 640);
+    await page.waitForTimeout(400);
+  };
+  try {
+    const poem = POEMS.find((p) => p.title === '山行').text;
+    await page.goto(base + '#' + encodeURIComponent(poem), { waitUntil: 'domcontentloaded', timeout: 15000 });
+    await page.waitForTimeout(3000);
+    await wake();
+    await page.click('.chip.lex >> nth=0');
+    const lex = await page.$eval('#lexCard', (el) => (el.hidden ? '' : el.innerText));
+    if (!lex.includes('《')) errors.push('lexicon card did not open');
+    await page.keyboard.press('Escape');
+    await wake();
+    await page.click('#scrollMode');
+    await page.waitForTimeout(2500);
+    const hash = decodeURIComponent(await page.evaluate(() => location.hash));
+    if (!hash.endsWith('~卷')) errors.push('scroll mode not in hash: ' + hash);
+    await page.mouse.move(300, 300);
+    await page.mouse.down();
+    await page.mouse.move(900, 300, { steps: 8 });
+    await page.mouse.up();
+    for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 400);
+    await page.waitForTimeout(1500);
+    const p = Number(await page.$eval('#scrollbar', (el) => getComputedStyle(el).getPropertyValue('--p')));
+    if (!(p > 0.9)) errors.push('scroll did not reach the end: ' + p);
+    for (const kind of ['scroll', 'wall', 'banner']) {
+      await wake();
+      await page.click('#save');
+      const dl = page.waitForEvent('download', { timeout: 30000 });
+      await page.click(`#exportMenu [data-kind="${kind}"]`);
+      const d = await dl;
+      const file = fileURLToPath(new URL(`export-${kind}.png`, out));
+      await d.saveAs(file);
+      const buf = await readFile(file);
+      const [w, h] = [buf.readUInt32BE(16), buf.readUInt32BE(20)];
+      const want = { scroll: (w, h) => h === 900 && w > 1600, wall: (w, h) => w === 1080 && h === 1920, banner: (w, h) => w === 2560 && h === 1440 }[kind];
+      if (!want(w, h)) errors.push(`export ${kind} has wrong size ${w}×${h}`);
+    }
+  } catch (e) {
+    errors.push(e.message.split('\n')[0]);
+  }
+  if (errors.length) failures++;
+  console.log(`${errors.length ? '✗' : '✓'} [desktop] interact    ${Date.now() - t0}ms${errors.length ? '\n    ' + errors.join('\n    ') : ''}`);
+  await page.close();
 }
 
 await browser.close();

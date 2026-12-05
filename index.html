@@ -43,12 +43,31 @@
     <nav class="actions">
       <button type="button" id="openLib" title="诗库（L）"><span aria-hidden="true">📜</span> 诗库</button>
       <button type="button" id="random" title="随机一首（R）"><span aria-hidden="true">🎲</span> 随机</button>
+      <button type="button" id="scrollMode" title="长卷：一句一景，右起左行（J）" aria-pressed="false"><span aria-hidden="true">🏞</span> 长卷</button>
+      <button type="button" id="cycle" title="光阴流转：晓昼暮夜循环（T）" aria-pressed="false"><span aria-hidden="true">⏳</span> 流转</button>
       <button type="button" id="sound" title="声景（S）" aria-pressed="false"><span aria-hidden="true">🔇</span> 声景</button>
       <button type="button" id="save" title="保存为图片"><span aria-hidden="true">🖼</span> 存画</button>
       <button type="button" id="record" title="录制 8 秒动态画卷"><span aria-hidden="true">⏺</span> 录制</button>
       <button type="button" id="share" title="复制分享链接"><span aria-hidden="true">🔗</span> 分享</button>
     </nav>
   </main>
+
+  <div class="scrollbar" id="scrollbar" hidden title="点击跳转：右为卷首，左为卷尾">
+    <span class="end">卷尾</span><div class="track"><i></i></div><span class="start">卷首</span>
+  </div>
+
+  <div class="popover export" id="exportMenu" hidden role="menu" aria-label="存画">
+    <button type="button" data-kind="view" role="menuitem"><b>当前画面</b><small>所见即所得</small></button>
+    <button type="button" data-kind="wall" role="menuitem"><b>手机壁纸</b><small>竖幅 1080 × 1920</small></button>
+    <button type="button" data-kind="banner" role="menuitem"><b>高清横幅</b><small>2560 × 1440</small></button>
+    <button type="button" data-kind="scroll" role="menuitem"><b>长卷全图</b><small>一句一景，拼成手卷</small></button>
+  </div>
+
+  <div class="popover lexcard" id="lexCard" hidden role="dialog" aria-label="意象词典">
+    <div class="head"><span class="glyph"></span><span class="name"></span></div>
+    <p class="meaning"></p>
+    <blockquote><span class="line"></span><cite class="by"></cite></blockquote>
+  </div>
 
   <aside class="library" id="library" aria-label="诗库" hidden>
     <header>

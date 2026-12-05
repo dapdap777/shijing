@@ -24,29 +24,43 @@ const TINTS = {
   desert: [178, 128, 64],
 };
 
+// 每幅画约十几张离屏画布：按总像素限制清晰度，避免高分屏 / 手机显存吃紧
+export function pickDpr(W, H, budget = 4.2e6) {
+  return Math.max(1, Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(budget / (W * H))));
+}
+
+// 一幅画：在自己的离屏画布（frame）上作画，由 Stage 合成到屏幕，也可直接导出。
 export class Scene {
-  constructor(canvas, parsed, meta = {}, { instant = false } = {}) {
-    this.canvas = canvas;
-    this.ctx = canvas.getContext('2d');
+  constructor(parsed, meta = {}, opts = {}) {
+    const {
+      width, height, dpr, instant = false, seal = true, vignette = true, horizon = null, watermark = false, inset = 0,
+    } = opts;
     this.parsed = parsed;
     this.meta = meta;
+    // inset：长卷里两侧各有一段与邻画交融的云雾带，题字与日月要避开它
+    this.opts = { seal, vignette, horizon, watermark, inset };
+    this.W = width;
+    this.H = height;
+    this.dpr = dpr || pickDpr(width, height);
+    this.frame = document.createElement('canvas');
+    this.ctx = this.frame.getContext('2d');
     this.items = [];
-    // instant：窗口尺寸变化时直接呈现完成的画，不重播落笔动画
-    this.t0 = performance.now() - (instant ? 30000 : 0);
-    this.running = true;
+    // instant：直接呈现完成的画（尺寸变化、导出时），不播放落笔动画
+    this.instant = instant;
+    this.t0 = null; // 第一次绘制时才开始计时：长卷里的段落要等进入视野才落笔
     this.merged = false;
     this.pointer = { x: -1e4, y: -1e4, active: false };
     this.ripples = [];
     this.drops = [];
     this.build();
     this.buildInteractive();
-    this.loop = this.loop.bind(this);
-    this.raf = requestAnimationFrame(this.loop);
   }
 
+  // 释放所有离屏画布的显存
   destroy() {
-    this.running = false;
-    cancelAnimationFrame(this.raf);
+    for (const it of this.items) if (it.canvas) it.canvas.width = it.canvas.height = 0;
+    this.items = [];
+    this.frame.width = this.frame.height = 0;
   }
 
   // ---------- 构图 ----------
@@ -67,17 +81,11 @@ export class Scene {
   build() {
     const { parsed } = this;
     const { tags, time, season, mood } = parsed;
-    const W = this.canvas.clientWidth;
-    const H = this.canvas.clientHeight;
-    // 每幅画约十几张离屏画布：按总像素限制清晰度，避免高分屏 / 手机显存吃紧
-    const dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(4.2e6 / (W * H))));
-    this.W = W;
-    this.H = H;
-    this.dpr = dpr;
+    const { W, H, dpr } = this;
     this.pw = Math.round(W * dpr);
     this.ph = Math.round(H * dpr);
-    this.canvas.width = this.pw;
-    this.canvas.height = this.ph;
+    this.frame.width = this.pw;
+    this.frame.height = this.ph;
     this.items = [];
     const rng = mulberry32(parsed.seed);
     this.rng = rng;
@@ -122,12 +130,15 @@ export class Scene {
 
     // ---- 构图参数 ----
     const hasWater = tags.water;
-    const waterY = hasWater ? H * (tags.desert ? 0.66 : 0.55 + rng() * 0.05) : null;
+    const jitter = rng();
+    const horizon = this.opts.horizon ?? (tags.desert ? 0.66 : 0.55 + jitter * 0.05);
+    const waterY = hasWater ? H * horizon : null;
     const groundY = hasWater ? waterY : H * 0.8;
     const bankSide = rng() < 0.5 ? -1 : 1;
     // 题字在岸的对侧，日月再与题字相对，留出呼吸的空白
     const textSide = hasWater ? -bankSide : 1;
-    const skyX = textSide > 0 ? W * (0.12 + rng() * 0.22) : W * (0.66 + rng() * 0.2);
+    const ins = this.opts.inset;
+    const skyX = textSide > 0 ? ins + (W - 2 * ins) * (0.12 + rng() * 0.22) : ins + (W - 2 * ins) * (0.66 + rng() * 0.2);
     this.layout = { waterY, groundY, bankSide, textSide };
 
     // ---- 日 / 月 ----
@@ -329,7 +340,13 @@ export class Scene {
     // ---- 题字与印 ----
     this.buildInscription();
 
-    // 暗角
+    if (this.opts.watermark) this.buildWatermark();
+
+    // 暗角（长卷的各段不加，由舞台统一加，否则接缝处会出现暗带）
+    if (!this.opts.vignette) {
+      this.items.sort((a, b) => a.z - b.z);
+      return;
+    }
     const vig = this.layer(95, 0, 0.1);
     const vg = vig.createRadialGradient(W / 2, H * 0.48, Math.min(W, H) * 0.35, W / 2, H / 2, Math.max(W, H) * 0.75);
     vg.addColorStop(0, rgba(ink, 0));
@@ -975,10 +992,11 @@ export class Scene {
     size = Math.max(size, 14);
     const gap = size * 1.35;
     const side = this.layout.textSide;
-    const margin = Math.max(28, W * 0.05);
+    const margin = Math.max(28, W * 0.05) + this.opts.inset;
     const blockW = (lines.length + (meta.author ? 0.7 : 0)) * gap;
     const right = side > 0 ? W - margin : margin + blockW;
-    const top = side > 0 ? Math.max(28, H * 0.07) : Math.max(96, H * 0.12);
+    // 左侧有品牌标识；长卷里任何一段都可能滑到左上角，也一并避开
+    const top = side > 0 && !this.opts.inset ? Math.max(28, H * 0.07) : Math.max(96, H * 0.12);
     L.fillStyle = rgba(ink, 0.86);
     L.font = `${size}px ${FONT}`;
     L.textAlign = 'center';
@@ -1003,7 +1021,7 @@ export class Scene {
       x -= gap * 0.7;
     }
     const seal = Math.max(22, size * 0.9);
-    drawSeal(L, x + gap - seal / 2 - (meta.author ? -gap * 0.15 : 0) - seal * 0.1, Math.min(lastBottom + size * 0.4, H * 0.82), seal, '诗境', FONT);
+    if (this.opts.seal) drawSeal(L, x + gap - seal / 2 - (meta.author ? -gap * 0.15 : 0) - seal * 0.1, Math.min(lastBottom + size * 0.4, H * 0.82), seal, '诗境', FONT);
   }
 
   // ---------- 交互 ----------
@@ -1027,10 +1045,6 @@ export class Scene {
     this.drops.push({ x, y, r, t0: now, blots });
     if (this.drops.length > 14) this.drops.shift();
     return 'ink';
-  }
-
-  now() {
-    return (performance.now() - this.t0) / 1000;
   }
 
   buildInteractive() {
@@ -1105,9 +1119,26 @@ export class Scene {
     this.merged = true;
   }
 
+  // 导出用的小落款
+  buildWatermark() {
+    const { W, H, ink } = this;
+    const L = this.layer(90, 0, 0.1);
+    const size = Math.max(12, Math.min(W, H) * 0.014);
+    L.font = `${size}px ${FONT}`;
+    L.fillStyle = rgba(ink, 0.42);
+    L.textAlign = 'left';
+    L.textBaseline = 'bottom';
+    L.fillText('诗境 · dapdap777.github.io/shijing', size * 1.6, H - size * 1.4);
+  }
+
   // ---------- 渲染 ----------
-  loop(now) {
-    if (!this.running) return;
+  now() {
+    return this.t0 === null ? 0 : (performance.now() - this.t0) / 1000;
+  }
+
+  // 把当前一帧画进 frame 并返回它
+  draw(now = performance.now()) {
+    if (this.t0 === null) this.t0 = now - (this.instant ? 30000 : 0);
     const t = (now - this.t0) / 1000;
     if (!this.merged && t > this.revealEnd + 0.5) this.mergeStatic();
     const { ctx } = this;
@@ -1129,7 +1160,7 @@ export class Scene {
         ctx.restore();
       }
     }
-    this.raf = requestAnimationFrame(this.loop);
+    return this.frame;
   }
 
   get revealed() {
