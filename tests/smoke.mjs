@@ -131,6 +131,60 @@ if (!only || 'interact'.includes(only)) {
       const want = { scroll: (w, h) => h === 900 && w > 1600, wall: (w, h) => w === 1080 && h === 1920, banner: (w, h) => w === 2560 && h === 1440 }[kind];
       if (!want(w, h)) errors.push(`export ${kind} has wrong size ${w}×${h}`);
     }
+
+    // 不带链接打开：画今日节气的诗
+    await page.goto(base, { waitUntil: 'domcontentloaded', timeout: 15000 });
+    await page.waitForTimeout(2500);
+    const term = await page.$eval('#jieqi', (el) => (el.hidden ? '' : el.textContent));
+    if (!term) errors.push('jieqi tag hidden');
+    if (!(await page.$eval('#poem', (el) => el.value))) errors.push('no poem painted on bare open');
+
+    // 吹气：按住空格，画面要有变化
+    const snap = () => page.evaluate(() => {
+      const c = document.querySelector('#scroll');
+      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      let h = 0;
+      for (let i = 0; i < d.length; i += 4 * 211) h = (h * 31 + d[i] + d[i + 1]) | 0;
+      return h;
+    });
+    await wake();
+    await page.keyboard.down(' ');
+    await page.waitForTimeout(1200);
+    const g = await snap();
+    await page.keyboard.up(' ');
+    if (g === (await snap())) errors.push('blowing changed nothing');
+
+    // 钤印：刻印、盖两方，链接里要带上，新开也要还原
+    await wake();
+    await page.click('#sealBtn');
+    await page.fill('#sealName', '测试');
+    await page.waitForTimeout(500);
+    await page.mouse.click(160, 260);
+    await page.mouse.click(260, 330);
+    const sealHash = decodeURIComponent(await page.evaluate(() => location.hash));
+    if (!/\|测试,朱文方,\w{8}$/.test(sealHash)) errors.push('seal not in hash: ' + sealHash);
+    await page.keyboard.press('Escape');
+
+    // 以画寻诗：画月、山、水，应当寻到一首诗
+    await wake();
+    await page.click('#sketchBtn');
+    await page.waitForTimeout(400);
+    const stroke = async (pts) => {
+      await page.mouse.move(...pts[0]);
+      await page.mouse.down();
+      for (const q of pts.slice(1)) await page.mouse.move(...q, { steps: 6 });
+      await page.mouse.up();
+    };
+    await stroke(Array.from({ length: 25 }, (_, i) => [950 + 55 * Math.cos((i / 24) * 6.3), 190 + 55 * Math.sin((i / 24) * 6.3)]));
+    await stroke([[120, 520], [330, 270], [470, 430], [640, 300], [860, 520]]);
+    await stroke([[100, 610], [1150, 620]]);
+    const seen = await page.$eval('#sketchSeen', (el) => el.textContent);
+    if (!/月.*山.*水/.test(seen)) errors.push('sketch not recognised: ' + seen);
+    const before = await page.evaluate(() => location.hash);
+    await page.click('#sketchFind');
+    await page.waitForTimeout(1500);
+    if ((await page.evaluate(() => location.hash)) === before) errors.push('sketch found no poem');
+    if (!(await page.$eval('#sketch', (el) => el.hidden))) errors.push('sketch overlay stayed open');
   } catch (e) {
     errors.push(e.message.split('\n')[0]);
   }

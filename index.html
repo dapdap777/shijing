@@ -21,6 +21,9 @@
     <div>
       <h1>诗境 <small>ShiJing</small></h1>
       <p>一句诗，一幅会呼吸的水墨</p>
+      <button type="button" class="jieqi" id="jieqi" hidden title="今日节气 · 点此画这个节气的诗">
+        <span class="name"></span><span class="sub"></span><span class="next"></span>
+      </button>
     </div>
   </header>
 
@@ -30,6 +33,7 @@
     <form id="form" autocomplete="off">
       <input id="poem" type="text" maxlength="80" spellcheck="false" enterkeyhint="go"
              placeholder="写一句诗，例如：孤舟蓑笠翁，独钓寒江雪" aria-label="诗句" />
+      <button type="button" id="sketchBtn" class="sketchbtn" title="不会写？画几笔，寻一句诗（D）" aria-label="以画寻诗">画</button>
       <button type="submit" class="primary" title="落笔（Enter）">落笔</button>
     </form>
     <div class="chips" id="chips" aria-live="polite"></div>
@@ -45,9 +49,10 @@
       <button type="button" id="random" title="随机一首（R）"><span aria-hidden="true">🎲</span> 随机</button>
       <button type="button" id="scrollMode" title="长卷：一句一景，右起左行（J）" aria-pressed="false"><span aria-hidden="true">🏞</span> 长卷</button>
       <button type="button" id="cycle" title="光阴流转：晓昼暮夜循环（T）" aria-pressed="false"><span aria-hidden="true">⏳</span> 流转</button>
+      <button type="button" id="blow" title="吹一口气：对着麦克风吹，或按住此键 / 空格" aria-pressed="false"><span aria-hidden="true">🌬</span> 吹气</button>
       <button type="button" id="sound" title="声景（S）" aria-pressed="false"><span aria-hidden="true">🔇</span> 声景</button>
-      <button type="button" id="save" title="保存为图片"><span aria-hidden="true">🖼</span> 存画</button>
-      <button type="button" id="record" title="录制 8 秒动态画卷"><span aria-hidden="true">⏺</span> 录制</button>
+      <button type="button" id="sealBtn" title="刻一方自己的印，盖在画上（P）" aria-pressed="false"><span class="ico-seal" aria-hidden="true">印</span> 钤印</button>
+      <button type="button" id="save" title="存画与录制"><span aria-hidden="true">🖼</span> 存画</button>
       <button type="button" id="share" title="复制分享链接"><span aria-hidden="true">🔗</span> 分享</button>
     </nav>
   </main>
@@ -61,7 +66,47 @@
     <button type="button" data-kind="wall" role="menuitem"><b>手机壁纸</b><small>竖幅 1080 × 1920</small></button>
     <button type="button" data-kind="banner" role="menuitem"><b>高清横幅</b><small>2560 × 1440</small></button>
     <button type="button" data-kind="scroll" role="menuitem"><b>长卷全图</b><small>一句一景，拼成手卷</small></button>
+    <button type="button" data-kind="video" role="menuitem" id="record"><b>录制动态画卷</b><small>8 秒视频，含声景</small></button>
   </div>
+
+  <div class="sketch" id="sketch" hidden>
+    <canvas id="sketchPad" aria-label="画板：画几笔，寻一句诗"></canvas>
+    <div class="sketch-head">
+      <h2>以画寻诗</h2>
+      <p>随手画几笔：<b>圈</b>是月，涂实是日，<b>起伏</b>是山，<b>横线</b>是水，<b>小 v</b> 是飞鸟，水上的 <b>︶</b> 是舟，<b>竖线</b>是树，<b>点点</b>是雪，<b>斜丝</b>是雨。</p>
+      <p class="seen" id="sketchSeen">还没有落笔</p>
+    </div>
+    <div class="sketch-ops">
+      <button type="button" id="sketchUndo">撤一笔</button>
+      <button type="button" id="sketchClear">重画</button>
+      <button type="button" id="sketchCancel">不画了</button>
+      <button type="button" id="sketchFind" class="primary" disabled>寻诗</button>
+    </div>
+  </div>
+
+  <div class="popover sealcard" id="sealCard" hidden role="dialog" aria-label="钤印">
+    <div class="sealrow">
+      <canvas id="sealPreview" width="240" height="240" aria-label="印样"></canvas>
+      <div class="sealform">
+        <input id="sealName" type="text" maxlength="4" spellcheck="false" placeholder="名字或闲章" aria-label="印文（最多四字）" />
+        <div class="seg" id="sealStyle" role="radiogroup" aria-label="朱文或白文">
+          <button type="button" role="radio" data-v="zhu" title="字为朱色">朱文</button><button type="button" role="radio" data-v="bai" title="字刻去，留纸色">白文</button>
+        </div>
+        <div class="seg" id="sealShape" role="radiogroup" aria-label="印形">
+          <button type="button" role="radio" data-v="square">方印</button><button type="button" role="radio" data-v="round">圆印</button>
+        </div>
+        <label class="suffix"><input type="checkbox" id="sealSuffix" /> <span>加「之印」</span></label>
+      </div>
+    </div>
+    <p class="sealtip">在画上点一下，钤一方印<span class="count"></span></p>
+    <div class="sealops">
+      <button type="button" id="sealEdit" class="edit">改印</button>
+      <button type="button" id="sealUndo">撤去一方</button>
+      <button type="button" id="sealClear">全部撤去</button>
+      <button type="button" id="sealDone" class="primary">好了</button>
+    </div>
+  </div>
+  <canvas class="sealghost" id="sealGhost" hidden aria-hidden="true"></canvas>
 
   <div class="popover lexcard" id="lexCard" hidden role="dialog" aria-label="意象词典">
     <div class="head"><span class="glyph"></span><span class="name"></span></div>

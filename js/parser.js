@@ -26,7 +26,7 @@ export const IMAGERY = [
   { key: 'flower', label: '花', chars: '花梅桃杏李菊兰', words: ['疏影', '暗香'], note: '花枝' },
   { key: 'lotus', label: '荷', chars: '荷莲藕', note: '接天莲叶' },
   { key: 'pavilion', label: '亭', chars: '亭台楼阁寺塔殿', note: '亭台' },
-  { key: 'house', label: '家', chars: '家村舍庐屋', words: ['故乡', '故园', '家乡'], note: '人家' },
+  { key: 'house', label: '家', chars: '家村舍庐屋', words: ['故乡', '故园', '家乡', '火炉', '柴门'], note: '人家' },
   { key: 'person', label: '人', chars: '人客翁君我吾僧樵叟', note: '点景人物' },
   { key: 'desert', label: '漠', chars: '漠沙', words: ['塞外', '边塞', '出塞', '塞上', '玉门', '阳关'], note: '大漠' },
   { key: 'horse', label: '马', chars: '马骑', note: '古道瘦马' },
@@ -42,9 +42,10 @@ const TIME_WORDS = {
 };
 
 const SEASON_WORDS = {
-  spring: ['春', '桃', '杏', '燕', '柳', '莺', '鹂', '蝶', '丝绦', '二月', '三月'],
-  summer: ['夏', '荷', '莲', '蝉', '蜻蜓', '萤', '六月'],
-  autumn: ['秋', '枫', '菊', '雁', '霜叶', '落叶', '萧萧', '西风', '枯'],
+  // 节气名本身就是最准的时令（「雨水」「小雪」「大雪」字面歧义大，交给雨、雪自己判断）
+  spring: ['春', '桃', '杏', '燕', '柳', '莺', '鹂', '蝶', '丝绦', '二月', '三月', '惊蛰', '清明', '谷雨'],
+  summer: ['夏', '荷', '莲', '蝉', '蜻蜓', '萤', '六月', '蛙', '绿阴', '阴浓', '黄梅', '梅子', '小满', '芒种', '小暑', '大暑'],
+  autumn: ['秋', '枫', '菊', '雁', '霜叶', '落叶', '萧萧', '西风', '枯', '蒹葭', '处暑', '白露', '寒露', '霜降'],
   winter: ['冬', '雪', '寒', '冰', '腊'],
 };
 
@@ -53,14 +54,18 @@ const MOOD_WORDS = {
   joy: ['喜', '笑', '欢', '乐', '得意', '春风', '好'],
 };
 
+// 字面上含有意象、其实不是的词，识别前先抹去：
+// 「二月花」的月是月份，「几日」「今日」的日是日子，「灯花」「稻花」不是花，
+// 「梅子黄时」「黄梅时节」是初夏的梅雨而非梅花，「荷尽」是荷已凋尽，「擎雨盖」是比喻，「岁晚」是年末而非黄昏
+const FALSE_FRIENDS = /[一二三四五六七八九十正腊冬]月|[几何今明昨终他近旧每一]日|日日|灯花|稻花|雨盖|岁晚|梅子|黄梅|荷尽/g;
+
 const count = (text, words) => words.reduce((n, w) => n + (text.split(w).length - 1), 0);
 
 export function parsePoem(raw) {
   const text = (raw || '').trim();
   const tags = {};
   const found = [];
-  // 「二月花」「六月」里的月是月份，不是月亮
-  const scan = text.replace(/[一二三四五六七八九十正腊冬]月/g, '□');
+  const scan = text.replace(FALSE_FRIENDS, '□');
   for (const im of IMAGERY) {
     const hit =
       [...im.chars].some((c) => scan.includes(c)) || (im.words || []).some((w) => scan.includes(w));
@@ -77,24 +82,25 @@ export function parsePoem(raw) {
   tags.moonset = /月落|残月/.test(text);
   tags.falling = /落|飞|飘|谢/.test(text);
   if (tags.boat || tags.bridge || tags.waterfall || tags.lotus) tags.water = true;
-  tags.plum = /梅|疏影|暗香/.test(text);
+  tags.plum = /梅|疏影|暗香/.test(scan);
   // 「荷花」「莲花」的花是荷，不再另画一枝花
   if (tags.lotus && tags.flower && !/[梅桃杏李菊兰]|疏影|暗香/.test(text) && !/花/.test(text.replace(/[荷莲]花/g, ''))) tags.flower = false;
   if (tags.willow && !/林|树木/.test(text)) tags.tree = false;
 
   // 天时
   let time = 'day';
-  if (count(text, TIME_WORDS.night) > 0) time = 'night';
-  else if (count(text, TIME_WORDS.dusk) > 0 || tags.sunset) time = 'dusk';
+  if (count(scan, TIME_WORDS.night) > 0) time = 'night';
+  else if (count(scan, TIME_WORDS.dusk) > 0 || tags.sunset) time = 'dusk';
   else if (tags.moon) time = 'night';
-  else if (count(text, TIME_WORDS.dawn) > 0) time = 'dawn';
+  else if (count(scan, TIME_WORDS.dawn) > 0) time = 'dawn';
 
   // 季节
   let season = null;
   let best = 0;
   for (const [s, words] of Object.entries(SEASON_WORDS)) {
     // 直接写出的"春夏秋冬"比间接的物候更可信
-    const st = text.replace(/千秋|春秋|秋千/g, '');
+    // 季节词表里有「黄梅」「梅子」，所以在原文上数，只去掉会误导的词
+    const st = text.replace(/千秋|春秋|秋千|荷尽/g, '□');
     const n = count(st, words) + count(st, [words[0]]) * 2;
     if (n > best) {
       best = n;

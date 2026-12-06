@@ -4,6 +4,11 @@ import { Stage, SCROLL_STEP, seamMask } from './stage.js';
 import { Ambience } from './sound.js';
 import { POEMS, findPoem } from './poems.js';
 import { LEXICON } from './lexicon.js';
+import { currentTerm, JIEQI } from './jieqi.js';
+import { Breath } from './breath.js';
+import { SketchPad } from './sketchpad.js';
+import { matchPoems, SKETCH_LABELS } from './sketch.js';
+import { carveSeal, sealText, encodeSeal, decodeSeal, SEAL_FONT } from './seal.js';
 
 const $ = (s) => document.querySelector(s);
 const canvas = $('#scroll');
@@ -11,6 +16,8 @@ const input = $('#poem');
 const chips = $('#chips');
 const soundBtn = $('#sound');
 const recordBtn = $('#record');
+const saveBtn = $('#save');
+const blowBtn = $('#blow');
 const variantBtn = $('#variant');
 const toast = $('#toast');
 const library = $('#library');
@@ -24,7 +31,7 @@ const ambience = new Ambience();
 const stage = new Stage(canvas);
 let base = null; // 诗句本身解析出的结果（未经变奏）
 // 当前状态：诗句 + 变奏（时辰 / 时令 / 构图序号）+ 是否长卷
-const state = { text: '', time: null, season: null, variant: 0, scroll: false };
+const state = { text: '', time: null, season: null, variant: 0, scroll: false, stamps: [] };
 const horizonOf = (parsed) => (parsed.tags.desert ? 0.66 : 0.58);
 
 function notify(msg, ms = 2400) {
@@ -140,7 +147,10 @@ async function render({ push = true, instant = false, transition = !instant } = 
   if (!state.text) return;
   const token = ++renderToken;
   const meta = findPoem(state.text) || {};
-  await ensureGlyphs(state.text + (meta.title || '') + (meta.author || '') + '诗境・');
+  await Promise.all([
+    ensureGlyphs(state.text + (meta.title || '') + (meta.author || '') + '诗境・'),
+    state.stamps.length ? ensureSealFont() : null,
+  ]);
   if (token !== renderToken) return; // 期间又换了诗，放弃这一幅
   base = parsePoem(state.text);
   const parsed = withOverrides(base, state);
@@ -157,22 +167,33 @@ async function render({ push = true, instant = false, transition = !instant } = 
       { transition, progress },
     );
   } else {
-    stage.show((W, H, dpr) => new Scene(parsed, meta, { width: W, height: H, dpr, instant }), { transition });
+    stage.show((W, H, dpr) => new Scene(parsed, meta, { width: W, height: H, dpr, instant, stamps: stampsForScene() }), { transition });
   }
   renderChips(parsed);
   syncControls(parsed);
   ambience.setScene(parsed);
   input.value = state.text;
   canvas.setAttribute('aria-label', `水墨画：${state.text}。意象：${parsed.found.map((f) => f.note).join('、') || '留白'}`);
-  if (push) history.replaceState(null, '', '#' + encodeURIComponent(encodeState(state.text, state)));
+  if (push) writeHash();
   document.title = `${state.text.slice(0, 12)} · 诗境`;
   markLibrary();
+}
+
+function writeHash() {
+  history.replaceState(null, '', '#' + encodeURIComponent(stateKey()));
+}
+// 链接：诗句~变奏|印文,朱方,盖印位置
+function stateKey() {
+  const seal = state.stamps.length ? encodeSeal({ ...sealSpec(), stamps: state.stamps }) : '';
+  return encodeState(state.text, state) + (seal ? '|' + seal : '');
 }
 
 function paint(text, opts = {}) {
   text = (text || '').trim();
   if (!text) return;
-  Object.assign(state, { text, time: null, season: null, variant: 0, scroll: state.scroll }, opts.state || {});
+  // 换一首诗就是换一张纸：印也随之撤去（同一首重新落笔则保留）
+  const stamps = text === state.text ? state.stamps : [];
+  Object.assign(state, { text, time: null, season: null, variant: 0, scroll: state.scroll, stamps }, opts.state || {});
   render(opts);
 }
 
@@ -192,6 +213,7 @@ function toggleScroll() {
   state.scroll = !state.scroll;
   if (state.scroll) {
     stopCycle();
+    closeSeal();
     notify('长卷徐徐展开 · 拖动、滚轮或 ← → 可前后浏览');
   }
   render();
@@ -240,7 +262,7 @@ function buildLibrary(filter = '') {
   const list = $('#libList');
   list.replaceChildren();
   const q = filter.trim();
-  const hits = POEMS.filter((p) => !q || p.text.includes(q) || p.title.includes(q) || p.author.includes(q));
+  const hits = POEMS.filter((p) => !q || p.text.includes(q) || p.title.includes(q) || p.author.includes(q) || termOf[p.title]?.includes(q));
   if (!hits.length) {
     const li = document.createElement('li');
     li.className = 'empty';
@@ -266,6 +288,12 @@ function buildLibrary(filter = '') {
     tags.className = 'tags';
     tags.textContent = parsePoem(p.text).found.map((f) => f.label).join(' ');
     btn.append(t, a, l, tags);
+    if (termOf[p.title]) {
+      const j = document.createElement('span');
+      j.className = 'term' + (termOf[p.title] === term.name ? ' now' : '');
+      j.textContent = termOf[p.title];
+      btn.append(j);
+    }
     btn.addEventListener('click', () => {
       paint(p.text);
       if (matchMedia('(max-width: 560px)').matches) closeLibrary();
@@ -308,6 +336,230 @@ async function toggleSound() {
   }
 }
 
+// ---------- 吹一口气 ----------
+// 麦克风里的气声 → 风力；没有麦克风时，按住「吹气」键或空格也能吹
+const breath = new Breath();
+let holdBlow = false;
+stage.gustSource = () => {
+  const g = Math.max(breath.read(), holdBlow ? 0.85 : 0);
+  ambience.gust(g);
+  return g;
+};
+async function toggleBreath() {
+  if (breath.active) {
+    breath.stop();
+    blowBtn.setAttribute('aria-pressed', 'false');
+    return;
+  }
+  try {
+    await breath.start();
+  } catch {
+    notify('没有麦克风权限 · 也可以按住「吹气」或空格来吹', 3600);
+    return;
+  }
+  blowBtn.setAttribute('aria-pressed', 'true');
+  notify('对着麦克风轻轻吹一口气 · 云会散开，花叶随风');
+}
+// 轻点：开 / 关麦克风；按住：直接吹
+let blowHold = null;
+blowBtn.addEventListener('pointerdown', () => {
+  blowHold = setTimeout(() => {
+    blowHold = 'held';
+    holdBlow = true;
+  }, 260);
+});
+const releaseBlow = () => {
+  if (blowHold === 'held') holdBlow = false;
+  else if (blowHold) {
+    clearTimeout(blowHold);
+    toggleBreath();
+  }
+  blowHold = null;
+};
+blowBtn.addEventListener('pointerup', releaseBlow);
+blowBtn.addEventListener('pointerleave', () => {
+  if (blowHold === 'held') holdBlow = false;
+  else clearTimeout(blowHold);
+  blowHold = null;
+});
+blowBtn.addEventListener('contextmenu', (e) => e.preventDefault());
+blowBtn.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') toggleBreath();
+});
+window.addEventListener('keyup', (e) => {
+  if (e.key === ' ') holdBlow = false;
+});
+window.addEventListener('blur', () => (holdBlow = false));
+
+// ---------- 钤印：刻一方自己的印，盖在画上 ----------
+const sealCard = $('#sealCard');
+const sealBtn = $('#sealBtn');
+const sealGhost = $('#sealGhost');
+const sealName = $('#sealName');
+const sealPrefs = { name: '闲云', style: 'zhu', shape: 'square', suffix: false };
+try {
+  Object.assign(sealPrefs, JSON.parse(localStorage.getItem('shijing.seal') || '{}'));
+} catch {}
+let sealImg = null;
+let sealMode = false;
+const sealSpec = () => ({ text: sealText(sealPrefs.name, sealPrefs.suffix) || '闲云', style: sealPrefs.style, shape: sealPrefs.shape });
+function sealImage() {
+  if (!sealImg) {
+    const sp = sealSpec();
+    sealImg = carveSeal(sp.text, { style: sp.style, shape: sp.shape, size: 240 });
+  }
+  return sealImg;
+}
+const stampsForScene = () => state.stamps.map((st) => ({ ...st, img: sealImage() }));
+
+// 印文用宋体，按字加载：刻之前先取齐字形，否则刻进去的是回落字体
+function ensureSealFont() {
+  if (!document.fonts?.load) return Promise.resolve();
+  return Promise.race([
+    document.fonts.load(`600 100px ${SEAL_FONT}`, sealSpec().text).then(() => (sealImg = null)).catch(() => {}),
+    new Promise((r) => setTimeout(r, 1200)),
+  ]);
+}
+
+async function refreshSeal() {
+  sealImg = null;
+  await ensureSealFont();
+  const img = sealImage();
+  const pv = $('#sealPreview').getContext('2d');
+  pv.clearRect(0, 0, 240, 240);
+  pv.drawImage(img, 0, 0);
+  for (const [id, key] of [['#sealStyle', 'style'], ['#sealShape', 'shape']]) {
+    for (const b of $(id).children) b.setAttribute('aria-checked', String(b.dataset.v === sealPrefs[key]));
+  }
+  const n = [...sealText(sealPrefs.name)].length;
+  const suf = $('#sealSuffix');
+  suf.disabled = n !== 2 && n !== 3;
+  suf.checked = sealPrefs.suffix && !suf.disabled;
+  suf.nextElementSibling.textContent = n === 3 ? '加「印」' : '加「之印」';
+  // 已盖的印随印文一起改
+  for (const st of stage.scene?.stamps || []) st.img = img;
+  const g = sealGhost.getContext('2d');
+  sealGhost.width = sealGhost.height = 240;
+  g.drawImage(img, 0, 0);
+  try {
+    localStorage.setItem('shijing.seal', JSON.stringify(sealPrefs));
+  } catch {}
+  if (state.stamps.length) writeHash();
+  updateSealCount();
+}
+
+function updateSealCount() {
+  sealCard.querySelector('.count').textContent = state.stamps.length ? ` · 已钤 ${state.stamps.length} 方` : '';
+}
+
+function openSeal() {
+  if (state.scroll) return notify('长卷上暂不能钤印，切回单幅再盖吧');
+  sealMode = true;
+  sealBtn.setAttribute('aria-pressed', 'true');
+  sealName.value = sealPrefs.name;
+  sealCard.classList.remove('compact');
+  sealCard.hidden = false;
+  refreshSeal();
+  const b = sealBtn.getBoundingClientRect();
+  const w = sealCard.offsetWidth;
+  sealCard.style.left = `${Math.max(12, Math.min(innerWidth - w - 12, b.left + b.width / 2 - w / 2))}px`;
+  sealCard.style.bottom = `${innerHeight - $('#panel').getBoundingClientRect().top + 10}px`;
+}
+function closeSeal() {
+  sealMode = false;
+  sealBtn.setAttribute('aria-pressed', 'false');
+  sealCard.hidden = true;
+  sealGhost.hidden = true;
+}
+sealBtn.addEventListener('click', () => (sealMode ? closeSeal() : openSeal()));
+$('#sealDone').addEventListener('click', closeSeal);
+$('#sealEdit').addEventListener('click', () => sealCard.classList.remove('compact'));
+sealName.addEventListener('input', () => {
+  sealPrefs.name = sealName.value.trim();
+  refreshSeal();
+});
+for (const [id, key] of [['#sealStyle', 'style'], ['#sealShape', 'shape']]) {
+  for (const b of $(id).children) {
+    b.addEventListener('click', () => {
+      sealPrefs[key] = b.dataset.v;
+      refreshSeal();
+    });
+  }
+}
+$('#sealSuffix').addEventListener('change', (e) => {
+  sealPrefs.suffix = e.target.checked;
+  refreshSeal();
+});
+$('#sealUndo').addEventListener('click', () => {
+  state.stamps.pop();
+  stage.scene?.removeStamp();
+  writeHash();
+  updateSealCount();
+});
+$('#sealClear').addEventListener('click', () => {
+  state.stamps = [];
+  stage.scene?.removeStamp(true);
+  writeHash();
+  updateSealCount();
+});
+
+// 盖得太多时的几句话
+const SEAL_QUIPS = { 6: '印已不少 · 留些白吧', 10: '再盖下去，就要赶上乾隆了', 16: '此画已可入《石渠宝笈》', 24: '画上快没有落印之处了' };
+function stampAt(x, y) {
+  if (!stage.scene || state.stamps.length >= 40) return notify('一幅画最多钤四十方印');
+  state.stamps.push(stage.scene.addStamp(sealImage(), x, y));
+  // 盖过一方后，印卡收成一条，让出画面
+  sealCard.classList.add('compact');
+  ambience.touch('seal');
+  writeHash();
+  updateSealCount();
+  const quip = SEAL_QUIPS[state.stamps.length];
+  if (quip) notify(quip, 3000);
+}
+function moveGhost(e) {
+  if (!sealMode || e.pointerType !== 'mouse') return (sealGhost.hidden = true);
+  const size = stage.scene ? stage.scene.stampSize() : 80;
+  sealGhost.hidden = false;
+  sealGhost.style.width = sealGhost.style.height = `${size}px`;
+  sealGhost.style.transform = `translate(${e.clientX - size / 2}px, ${e.clientY - size / 2}px)`;
+}
+
+// ---------- 以画寻诗 ----------
+const NAMES = { ...SKETCH_LABELS, snow: '雪', rain: '雨', star: '星' };
+const sketchFind = $('#sketchFind');
+const pad = new SketchPad($('#sketch'), {
+  onChange(tags) {
+    const keys = Object.keys(tags);
+    $('#sketchSeen').textContent = pad.strokes.length
+      ? keys.length ? `认出：${keys.map((k) => NAMES[k]).join('、')}` : '还认不出画的是什么，再添几笔？'
+      : '还没有落笔';
+    sketchFind.disabled = !keys.length;
+  },
+});
+function openSketch() {
+  closeSeal();
+  hideLexicon();
+  stopCycle();
+  pad.show();
+}
+function findBySketch() {
+  const ranked = matchPoems(pad.tags, POEMS, parsePoem);
+  if (!ranked.length) return notify('诗库里没有这样的诗 · 换几笔试试');
+  // 分数相近的几首里随机挑一首：同样的画，也可能寻到不同的诗
+  const best = ranked[0].score;
+  const near = ranked.filter((r) => r.score >= best - 0.13 && r.poem.text !== state.text);
+  const pick = (near.length ? near : ranked)[Math.floor(Math.random() * (near.length || 1))];
+  const drew = Object.keys(pad.tags).map((k) => NAMES[k]).join('、');
+  pad.hide();
+  paint(pick.poem.text, { state: { scroll: false } });
+  notify(`你画了${drew} —— 寻得${pick.poem.author}《${pick.poem.title}》`, 4200);
+}
+$('#sketchBtn').addEventListener('click', openSketch);
+sketchFind.addEventListener('click', findBySketch);
+$('#sketchUndo').addEventListener('click', () => pad.undo());
+$('#sketchClear').addEventListener('click', () => pad.clear());
+$('#sketchCancel').addEventListener('click', () => pad.hide());
+
 // ---------- 存画 / 录制 / 分享 ----------
 const fileStem = () => `诗境-${state.text.replace(/[，。！？；、,.!?;\s]/g, '').slice(0, 8)}`;
 
@@ -337,7 +589,7 @@ async function exportImage(kind) {
     notify('正在落笔…', 8000);
     await breathe();
     const [w, h] = kind === 'wall' ? [1080, 1920] : [2560, 1440];
-    const sc = new Scene(withOverrides(parsePoem(state.text), state), meta, { width: w, height: h, dpr: 1, instant: true, watermark: true });
+    const sc = new Scene(withOverrides(parsePoem(state.text), state), meta, { width: w, height: h, dpr: 1, instant: true, watermark: true, stamps: stampsForScene() });
     blob = await toBlob(sc.draw());
     sc.destroy();
     suffix = kind === 'wall' ? '-壁纸' : '-横幅';
@@ -406,6 +658,7 @@ let recorder = null;
 
 async function record() {
   if (recorder) return recorder.stop();
+  notify('重新落笔，录下 8 秒');
   const type = ['video/webm;codecs=vp9,opus', 'video/webm', 'video/mp4'].find((t) => MediaRecorder.isTypeSupported(t));
   if (!type) return notify('此浏览器不支持录制');
   const stream = canvas.captureStream(30);
@@ -416,28 +669,29 @@ async function record() {
   recorder.onstop = () => {
     clearInterval(recorder.tick);
     recorder = null;
-    recordBtn.classList.remove('recording');
-    recordBtn.innerHTML = '<span aria-hidden="true">⏺</span> 录制';
+    saveBtn.classList.remove('recording');
+    saveBtn.innerHTML = '<span aria-hidden="true">🖼</span> 存画';
     download(new Blob(chunks, { type }), `${fileStem()}.${type.includes('mp4') ? 'mp4' : 'webm'}`);
     notify('动态画卷已录好');
   };
   // 从头录：重新落笔（长卷则从卷首展开），让视频包含完整的作画过程
-  recordBtn.disabled = true;
+  $('#exportMenu').hidden = true;
   await render({ push: false, transition: false });
-  recordBtn.disabled = false;
   recorder.start(500);
   let left = 8;
-  recordBtn.classList.add('recording');
-  recordBtn.innerHTML = `<span aria-hidden="true">■</span> ${left}s`;
+  // 录制中，「存画」键变成倒计时，点它可提前结束
+  saveBtn.classList.add('recording');
+  saveBtn.innerHTML = `<span aria-hidden="true">■</span> ${left}s`;
   recorder.tick = setInterval(() => {
     left -= 1;
     if (left <= 0) recorder?.stop();
-    else recordBtn.innerHTML = `<span aria-hidden="true">■</span> ${left}s`;
+    else saveBtn.innerHTML = `<span aria-hidden="true">■</span> ${left}s`;
   }, 1000);
 }
 
 async function share() {
-  const url = location.href;
+  // 不带链接打开时地址栏是空的（今日节气），分享的链接按当前的画重新拼出
+  const url = location.href.split('#')[0] + '#' + encodeURIComponent(stateKey());
   try {
     if (navigator.share && matchMedia('(pointer: coarse)').matches) {
       await navigator.share({ title: '诗境', text: state.text, url });
@@ -458,6 +712,7 @@ const local = (e) => {
 let downAt = null;
 let lastX = 0;
 canvas.addEventListener('pointermove', (e) => {
+  moveGhost(e);
   const [x, y] = local(e);
   // 长卷里按住拖动是展卷，其余时候是拂云
   if (downAt && stage.mode === 'scroll') {
@@ -467,7 +722,10 @@ canvas.addEventListener('pointermove', (e) => {
   }
   stage.setPointer(x, y, true);
 });
-canvas.addEventListener('pointerleave', () => stage.setPointer(-1e4, -1e4, false));
+canvas.addEventListener('pointerleave', () => {
+  stage.setPointer(-1e4, -1e4, false);
+  sealGhost.hidden = true;
+});
 canvas.addEventListener('pointerdown', (e) => {
   const [x, y] = local(e);
   downAt = { x, y, t: performance.now() };
@@ -478,7 +736,8 @@ canvas.addEventListener('pointerup', (e) => {
   const [x, y] = local(e);
   // 只把「轻点」当作落墨；拖动是拂云或展卷
   if (downAt && Math.hypot(x - downAt.x, y - downAt.y) < 10 && performance.now() - downAt.t < 500) {
-    ambience.touch(stage.poke(x, y));
+    if (sealMode && stage.mode === 'single') stampAt(x, y);
+    else ambience.touch(stage.poke(x, y));
   }
   downAt = null;
   if (e.pointerType !== 'mouse') setTimeout(() => stage.setPointer(-1e4, -1e4, false), 900);
@@ -498,18 +757,18 @@ $('#form').addEventListener('submit', (e) => {
 $('#random').addEventListener('click', randomPoem);
 variantBtn.addEventListener('click', reroll);
 soundBtn.addEventListener('click', toggleSound);
-$('#save').addEventListener('click', (e) => {
+saveBtn.addEventListener('click', (e) => {
   e.stopPropagation();
+  if (recorder) return recorder.stop();
   save();
 });
-for (const b of document.querySelectorAll('#exportMenu button')) b.addEventListener('click', () => exportImage(b.dataset.kind));
+for (const b of document.querySelectorAll('#exportMenu button')) b.addEventListener('click', () => (b.dataset.kind === 'video' ? record() : exportImage(b.dataset.kind)));
 document.addEventListener('click', (e) => {
   const menu = $('#exportMenu');
   if (!menu.hidden && !menu.contains(e.target)) menu.hidden = true;
 });
 scrollBtn.addEventListener('click', toggleScroll);
 cycleBtn.addEventListener('click', toggleCycle);
-recordBtn.addEventListener('click', record);
 $('#share').addEventListener('click', share);
 $('#openLib').addEventListener('click', () => (library.hidden ? openLibrary() : closeLibrary()));
 $('#closeLib').addEventListener('click', closeLibrary);
@@ -518,12 +777,14 @@ $('#toggleUi').addEventListener('click', () => document.body.classList.toggle('h
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
+    if (pad.open) return pad.hide();
     hideLexicon();
+    if (sealMode) closeSeal();
     $('#exportMenu').hidden = true;
     if (!library.hidden) closeLibrary();
     return;
   }
-  if (e.target instanceof HTMLInputElement || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.target instanceof HTMLInputElement || e.metaKey || e.ctrlKey || e.altKey || pad.open) return;
   const actions = {
     h: () => document.body.classList.toggle('hide-ui'),
     r: randomPoem,
@@ -532,6 +793,11 @@ document.addEventListener('keydown', (e) => {
     l: () => (library.hidden ? openLibrary() : closeLibrary()),
     j: toggleScroll,
     t: toggleCycle,
+    p: () => (sealMode ? closeSeal() : openSeal()),
+    d: openSketch,
+    ' ': () => {
+      holdBlow = true;
+    },
     arrowleft: () => stage.pan(stage.W * 0.4, { smooth: true }),
     arrowright: () => stage.pan(-stage.W * 0.4, { smooth: true }),
     '/': () => {
@@ -565,6 +831,7 @@ window.addEventListener('resize', () => {
   clearTimeout(resizeTimer);
   resizeTimer = setTimeout(() => {
     const [w, h] = [innerWidth, innerHeight];
+    if (pad.open) pad.resize();
     if (w === lastSize[0] && Math.abs(h - lastSize[1]) < 120) return;
     lastSize = [w, h];
     render({ push: false, instant: true });
@@ -572,16 +839,48 @@ window.addEventListener('resize', () => {
 });
 
 function fromHash() {
-  const raw = decodeURIComponent(location.hash.slice(1));
+  let raw = decodeURIComponent(location.hash.slice(1));
   if (!raw) return null;
-  return decodeState(raw);
+  let stamps = [];
+  const bar = raw.lastIndexOf('|');
+  if (bar >= 0) {
+    const seal = decodeSeal(raw.slice(bar + 1));
+    raw = raw.slice(0, bar);
+    // 链接里带着别人的印：用它的印文与样式
+    if (seal) {
+      Object.assign(sealPrefs, { name: seal.text, style: seal.style, shape: seal.shape, suffix: false });
+      sealImg = null;
+      stamps = seal.stamps;
+    }
+  }
+  const s = decodeState(raw);
+  s.opts.stamps = stamps;
+  return s;
 }
 
 window.addEventListener('hashchange', () => {
+  if (decodeURIComponent(location.hash.slice(1)) === stateKey()) return;
   const s = fromHash();
   // 链接完整描述一幅画：没写「卷」就是单幅
-  if (s && encodeState(s.text, s.opts) !== encodeState(state.text, state)) paint(s.text, { push: false, state: { scroll: false, ...s.opts } });
+  if (s) paint(s.text, { push: false, state: { scroll: false, ...s.opts } });
 });
+
+// ---------- 今日节气 ----------
+const CN = '〇一二三四五六七八九十';
+const cnNum = (n) => (n <= 10 ? CN[n] : n < 20 ? '十' + (n % 10 ? CN[n % 10] : '') : CN[Math.floor(n / 10)] + '十' + (n % 10 ? CN[n % 10] : ''));
+const term = currentTerm();
+const termPoem = POEMS.find((p) => p.title === term.poem);
+const jieqiBtn = $('#jieqi');
+jieqiBtn.querySelector('.name').textContent = term.name;
+jieqiBtn.querySelector('.sub').textContent = term.hint;
+jieqiBtn.querySelector('.next').textContent = term.nextIn === 1 ? `明日${term.next}` : `${cnNum(term.nextIn)}日后${term.next}`;
+jieqiBtn.hidden = !termPoem;
+jieqiBtn.addEventListener('click', () => {
+  paint(termPoem.text, { state: { scroll: false } });
+  notify(`${term.name} · ${term.hint} —— ${termPoem.author}《${termPoem.title}》`, 3600);
+});
+// 诗库里标出节气诗
+const termOf = Object.fromEntries(Object.entries(JIEQI).map(([name, v]) => [v.poem, name]));
 
 // ---------- 启动：等书法字体就绪（最多 1.5 秒）----------
 const fontReady = Promise.race([
@@ -591,6 +890,10 @@ const fontReady = Promise.race([
 fontReady.then(() => {
   const s = fromHash();
   if (s) paint(s.text, { push: false, state: s.opts });
-  else paint(POEMS[0].text);
+  else if (termPoem) {
+    // 没带链接：画今天这个节气
+    paint(termPoem.text, { push: false });
+    setTimeout(() => notify(`今日${term.name} · ${term.hint} —— ${termPoem.author}《${termPoem.title}》`, 3600), 600);
+  } else paint(POEMS[0].text);
   setTimeout(() => notify('轻点水面泛起涟漪 · 点别处落一滴墨 · 拂过云雾可拨开', 4200), 4800);
 });

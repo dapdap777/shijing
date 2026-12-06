@@ -33,7 +33,7 @@ export function pickDpr(W, H, budget = 4.2e6) {
 export class Scene {
   constructor(parsed, meta = {}, opts = {}) {
     const {
-      width, height, dpr, instant = false, seal = true, vignette = true, horizon = null, watermark = false, inset = 0,
+      width, height, dpr, instant = false, seal = true, vignette = true, horizon = null, watermark = false, inset = 0, stamps = [],
     } = opts;
     this.parsed = parsed;
     this.meta = meta;
@@ -52,6 +52,13 @@ export class Scene {
     this.pointer = { x: -1e4, y: -1e4, active: false };
     this.ripples = [];
     this.drops = [];
+    // 吹气：gust 为此刻风力（0–1），gx 为风累计吹动的距离；flurry 为被风卷起的花叶
+    this.gust = 0;
+    this.gx = 0;
+    this.flurry = [];
+    this.lastT = null;
+    // 钤印：读者自己盖上的印，坐标为画幅比例；已有的直接呈现，新盖的有一下按压
+    this.stamps = stamps.map((st) => ({ ...st, t0: -10 }));
     this.build();
     this.buildInteractive();
   }
@@ -313,7 +320,7 @@ export class Scene {
         for (let i = 0; i < 40; i++) {
           const k = i / 40;
           const y = sy0 - k * sh;
-          const x = sx + Math.sin(k * 3 - t * 0.6) * k * k * 14 * (1 + this.wind);
+          const x = sx + Math.sin(k * 3 - t * 0.6) * k * k * 14 * (1 + this.wind) + k * k * this.gust * W * 0.16;
           ctx.fillStyle = rgba(ink, 0.16 * Math.pow(1 - k, 0.7) * a);
           ctx.beginPath();
           ctx.ellipse(x, y, 3 + k * 10, 6, 0, 0, Math.PI * 2);
@@ -416,7 +423,7 @@ export class Scene {
       const pt = this.pointer;
       for (const b of blobs) {
         const span = W + b.rx * 2;
-        const x0 = ((b.x + t * b.v * (0.6 + this.wind)) % span + span) % span - b.rx;
+        const x0 = ((b.x + t * b.v * (0.6 + this.wind) + this.gx * (0.6 + b.a * 0.6)) % span + span) % span - b.rx;
         const y0 = b.y + Math.sin(t * 0.2 + b.x) * 3;
         // 指针靠近时，雾团向两侧散开，离开后缓缓合拢
         let tx = 0;
@@ -438,8 +445,10 @@ export class Scene {
         ctx.translate(x, y0 + b.oy);
         ctx.scale(1, b.ry / b.rx);
         const g = ctx.createRadialGradient(0, 0, 0, 0, 0, b.rx);
-        g.addColorStop(0, rgba(p, clamp(b.a * a)));
-        g.addColorStop(0.6, rgba(p, clamp(b.a * a * 0.5)));
+        // 风大时雾被吹薄
+        const thin = 1 - this.gust * 0.5;
+        g.addColorStop(0, rgba(p, clamp(b.a * a * thin)));
+        g.addColorStop(0.6, rgba(p, clamp(b.a * a * 0.5 * thin)));
         g.addColorStop(1, rgba(p, 0));
         ctx.fillStyle = g;
         ctx.beginPath();
@@ -513,12 +522,15 @@ export class Scene {
     this.dynamic(45, 1.8, (ctx, t, a) => {
       ctx.lineCap = 'round';
       for (const r of ripples) {
-        const dx = Math.sin(t * 0.35 + r.p) * 12;
-        ctx.strokeStyle = rgba(ink, r.a * a);
+        const dx = Math.sin(t * 0.35 + r.p) * 12 + this.gx * 0.25;
+        const x0 = ((r.x + dx) % W + W) % W - r.l / 2;
+        ctx.strokeStyle = rgba(ink, r.a * a * (1 + this.gust * 1.4));
         ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.moveTo(r.x + dx, r.y);
-        ctx.quadraticCurveTo(r.x + dx + r.l / 2, r.y - 1.5, r.x + dx + r.l, r.y);
+        // 风过水面，波纹变密、起皱
+        const chop = 1.5 + this.gust * 3 * Math.sin(t * 9 + r.p);
+        ctx.moveTo(x0, r.y);
+        ctx.quadraticCurveTo(x0 + r.l / 2, r.y - chop, x0 + r.l, r.y);
         ctx.stroke();
       }
       if (body) {
@@ -688,7 +700,8 @@ export class Scene {
       ctx.lineWidth = 1.1;
       ctx.setLineDash([3, 2.5]);
       for (const s of strands) {
-        const sway = Math.sin(t * 0.9 + s.p) * s.l * 0.1 * (0.5 + this.wind) + this.wind * s.l * 0.12;
+        const sway = Math.sin(t * 0.9 + s.p) * s.l * 0.1 * (0.5 + this.wind) + this.wind * s.l * 0.12
+          + this.gust * s.l * (0.45 + 0.12 * Math.sin(t * 7 + s.p));
         ctx.strokeStyle = rgba(green, 0.55 * a);
         ctx.beginPath();
         ctx.moveTo(s.x, s.y);
@@ -931,11 +944,12 @@ export class Scene {
         ctx.lineWidth = 0.8;
         for (const d of drops) {
           const y = (d.y + t * d.v) % (H + 40) - 20;
-          const x = ((d.x + y * slant) % W + W) % W;
+          const sl = slant + this.gust * 0.9;
+          const x = ((d.x + y * sl + this.gx * 1.5) % W + W) % W;
           ctx.strokeStyle = rgba(ink, d.a * a);
           ctx.beginPath();
           ctx.moveTo(x, y);
-          ctx.lineTo(x + d.l * slant, y + d.l);
+          ctx.lineTo(x + d.l * sl, y + d.l);
           ctx.stroke();
         }
       });
@@ -945,7 +959,7 @@ export class Scene {
       this.dynamic(70, 1.0, (ctx, t, a) => {
         for (const f of flakes) {
           const y = (f.y + t * f.v) % (H + 10) - 5;
-          const x = ((f.x + Math.sin(t * 0.8 + f.p) * 12 + t * wind * 12) % W + W) % W;
+          const x = ((f.x + Math.sin(t * 0.8 + f.p) * 12 + t * wind * 12 + this.gx * (1.2 + f.r * 0.3)) % W + W) % W;
           ctx.fillStyle = `rgba(255,255,252,${0.9 * a})`;
           ctx.beginPath();
           ctx.arc(x, y, f.r, 0, Math.PI * 2);
@@ -964,10 +978,10 @@ export class Scene {
       this.dynamic(68, 2.6, (ctx, t, a) => {
         for (const b of bits) {
           const y = (b.y + t * b.v) % (H + 20) - 10;
-          const x = ((b.x + Math.sin(t * 0.7 + b.p) * 20 + t * (6 + wind * 18)) % W + W) % W;
+          const x = ((b.x + Math.sin(t * 0.7 + b.p) * 20 + t * (6 + wind * 18) + this.gx * 2) % W + W) % W;
           ctx.save();
           ctx.translate(x, y);
-          ctx.rotate(t * 1.2 + b.p);
+          ctx.rotate(t * 1.2 + b.p + this.gx * 0.02);
           ctx.fillStyle = rgba(b.c, 0.75 * a);
           ctx.beginPath();
           ctx.ellipse(0, 0, b.s, b.s * (0.45 + 0.35 * Math.sin(t * 2 + b.p)), 0, 0, Math.PI * 2);
@@ -995,8 +1009,8 @@ export class Scene {
     const margin = Math.max(28, W * 0.05) + this.opts.inset;
     const blockW = (lines.length + (meta.author ? 0.7 : 0)) * gap;
     const right = side > 0 ? W - margin : margin + blockW;
-    // 左侧有品牌标识；长卷里任何一段都可能滑到左上角，也一并避开
-    const top = side > 0 && !this.opts.inset ? Math.max(28, H * 0.07) : Math.max(96, H * 0.12);
+    // 左上角有品牌标识与节气签；长卷里任何一段都可能滑到左上角，也一并避开
+    const top = side > 0 && !this.opts.inset ? Math.max(28, H * 0.07) : Math.max(118, H * 0.14);
     L.fillStyle = rgba(ink, 0.86);
     L.font = `${size}px ${FONT}`;
     L.textAlign = 'center';
@@ -1090,6 +1104,56 @@ export class Scene {
         ctx.fill();
       }
     }, 0.01);
+    // 被风卷起的东西：随时令而变，大漠里是沙
+    const { season, tags } = this.parsed;
+    const kind = tags.desert ? 'sand' : season === 'winter' || tags.snow ? 'snow' : season === 'autumn' || tags.maple ? 'leaf' : season === 'summer' ? 'green' : 'petal';
+    const COLORS = {
+      petal: /桃|杏/.test(this.parsed.text) ? [[222, 120, 140], [236, 160, 170]] : [[214, 110, 130], [236, 170, 180], [250, 240, 240]],
+      leaf: [[176, 48, 32], [196, 110, 40], [150, 70, 30], [204, 150, 50]],
+      green: [[84, 120, 70], [110, 140, 80], [70, 96, 60]],
+      snow: [[255, 255, 252]],
+      sand: [[176, 140, 96], [150, 116, 80]],
+    }[kind];
+    this.flurryKind = kind;
+    this.dynamic(69, 0, (ctx) => {
+      for (const f of this.flurry) {
+        const fade = Math.min(1, f.life * 2) * Math.min(1, (f.max - f.life) * 4);
+        ctx.fillStyle = rgba(f.c, (kind === 'snow' ? 0.95 : 0.8) * fade);
+        if (kind === 'snow' || kind === 'sand') {
+          ctx.beginPath();
+          ctx.arc(f.x, f.y, f.s * (kind === 'sand' ? 0.45 : 0.8), 0, Math.PI * 2);
+          ctx.fill();
+          continue;
+        }
+        ctx.save();
+        ctx.translate(f.x, f.y);
+        ctx.rotate(f.r);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, f.s, f.s * (0.35 + 0.3 * Math.abs(Math.sin(f.r * 2))), 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }, 0.01);
+    this.flurryColors = COLORS;
+    // 读者的印：用「正片叠底」盖上去，纸纹会透过印泥
+    this.dynamic(85, 0, (ctx, t) => {
+      if (!this.stamps.length) return;
+      const size = this.stampSize();
+      ctx.globalCompositeOperation = 'multiply';
+      this.stamps.forEach((st, i) => {
+        const age = t - st.t0;
+        if (age < 0) return;
+        const press = Math.min(1, age / 0.18);
+        const k = 1 + (1 - press) * 0.25;
+        ctx.save();
+        ctx.translate(st.x * this.W, st.y * this.H);
+        ctx.rotate((((i * 7919) % 13) - 6) * 0.006);
+        ctx.globalAlpha = 0.92 * press;
+        ctx.drawImage(st.img, (-size * k) / 2, (-size * k) / 2, size * k, size * k);
+        ctx.restore();
+      });
+      ctx.globalCompositeOperation = 'source-over';
+    }, 0.01);
     this.items.sort((a, b) => a.z - b.z);
     this.revealEnd = Math.max(...this.items.map((it) => it.delay + it.dur));
   }
@@ -1131,6 +1195,69 @@ export class Scene {
     L.fillText('诗境 · dapdap777.github.io/shijing', size * 1.6, H - size * 1.4);
   }
 
+  stampSize() {
+    return Math.max(40, Math.min(120, Math.min(this.W, this.H) * 0.09));
+  }
+
+  // 盖一方印（x、y 为画面坐标），返回它在画幅中的比例坐标
+  addStamp(img, x, y) {
+    const st = { img, x: x / this.W, y: y / this.H, t0: this.now() };
+    this.stamps.push(st);
+    return { x: st.x, y: st.y };
+  }
+
+  // 撤去最后一方，或全部
+  removeStamp(all = false) {
+    if (all) this.stamps = [];
+    else this.stamps.pop();
+  }
+
+  // 吹气：每帧由舞台传入风力 0–1
+  setGust(g) {
+    this.gust = g;
+  }
+
+  // 风的累计位移与被卷起的花叶：按真实的帧间隔推进
+  stepWind(t) {
+    const dt = this.lastT === null ? 0 : Math.min(0.1, Math.max(0, t - this.lastT));
+    this.lastT = t;
+    const g = this.gust;
+    const { W, H } = this;
+    this.gx += g * g * W * 0.32 * dt;
+    // 风越大，卷起的越多；从画面左侧与近景处飞入
+    if (g > 0.15 && this.flurry.length < 160) {
+      const n = Math.random() < g * dt * 60 ? 1 + Math.floor(g * 3) : 0;
+      for (let i = 0; i < n; i++) {
+        const fromEdge = Math.random() < 0.55;
+        const max = 2.5 + Math.random() * 2.5;
+        this.flurry.push({
+          x: fromEdge ? -10 : Math.random() * W * 0.6,
+          y: fromEdge ? H * (0.15 + Math.random() * 0.75) : H * (0.55 + Math.random() * 0.4),
+          vx: 0,
+          vy: (Math.random() - 0.6) * 40,
+          s: (this.flurryKind === 'snow' ? 1.6 : 3) + Math.random() * 2.5,
+          r: Math.random() * 6,
+          spin: (Math.random() - 0.5) * 8,
+          p: Math.random() * 6,
+          life: 0,
+          max,
+          c: this.flurryColors[Math.floor(Math.random() * this.flurryColors.length)],
+        });
+      }
+    }
+    if (!this.flurry.length) return;
+    const target = W * (0.2 + g * 0.9);
+    for (const f of this.flurry) {
+      f.life += dt;
+      f.vx += (target * (0.6 + Math.sin(f.p) * 0.4) - f.vx) * Math.min(1, dt * 2.5);
+      f.vy += (Math.sin(t * 3 + f.p) * 60 + (this.flurryKind === 'sand' ? 0 : 18) - f.vy * 0.5) * dt;
+      f.x += f.vx * dt;
+      f.y += f.vy * dt;
+      f.r += f.spin * dt * (1 + g * 2);
+    }
+    this.flurry = this.flurry.filter((f) => f.life < f.max && f.x < W + 20 && f.y > -20 && f.y < H + 20);
+  }
+
   // ---------- 渲染 ----------
   now() {
     return this.t0 === null ? 0 : (performance.now() - this.t0) / 1000;
@@ -1141,6 +1268,7 @@ export class Scene {
     if (this.t0 === null) this.t0 = now - (this.instant ? 30000 : 0);
     const t = (now - this.t0) / 1000;
     if (!this.merged && t > this.revealEnd + 0.5) this.mergeStatic();
+    this.stepWind(t);
     const { ctx } = this;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1;

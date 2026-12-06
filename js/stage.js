@@ -29,6 +29,9 @@ export class Stage {
     this.segs = [];
     this.snapshot = null;
     this.onScroll = null;
+    // 吹气：外部给出目标风力，这里做「来得快、去得慢」的平滑
+    this.gustTarget = 0;
+    this.gust = 0;
     this.measure();
     this.loop = this.loop.bind(this);
     this.last = performance.now();
@@ -209,12 +212,22 @@ export class Stage {
     const { ctx } = this;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1;
+    if (this.gustSource) this.gustTarget = this.gustSource();
+    const k = this.gustTarget > this.gust ? 6 : 1.2;
+    this.gust += (this.gustTarget - this.gust) * Math.min(1, dt * k);
+    if (this.gust < 0.002) this.gust = 0;
+    this.scene?.setGust(this.gust);
+    for (const s of this.segs) s.scene?.setGust(this.gust);
 
     if (this.mode === 'single' && this.scene) {
       ctx.drawImage(this.scene.draw(now), 0, 0);
     } else if (this.mode === 'scroll' && this.segs.length) {
       // 自动展卷：静置 3.5 秒后继续向左缓行
-      if (now - this.lastInput > 3500 && this.camTarget > 0) {
+      // 吹一口气，画卷被吹着向左展开
+      if (this.gust > 0.05 && this.camTarget > 0) {
+        this.camTarget = Math.max(0, this.camTarget - this.gust * this.W * 0.5 * dt);
+        this.cam = this.camTarget;
+      } else if (now - this.lastInput > 3500 && this.camTarget > 0) {
         const v = Math.max(24, this.W * 0.028);
         this.camTarget = Math.max(0, this.camTarget - v * dt);
         this.cam = this.camTarget;

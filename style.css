@@ -36,7 +36,7 @@ html, body {
   top: max(18px, env(safe-area-inset-top));
   left: 22px;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
   pointer-events: none;
   transition: opacity 0.5s;
@@ -186,8 +186,22 @@ button[aria-pressed="true"] { border-color: rgba(178, 42, 32, 0.5); background: 
 .chip.meta b { background: var(--cinnabar); }
 @keyframes chip-in { from { opacity: 0; transform: translateY(6px); } }
 
-.actions { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
-.actions button { padding: 7px 0; white-space: nowrap; }
+.actions { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 5px; }
+.actions button { padding: 7px 0; white-space: nowrap; font-size: 13.5px; }
+/* 钤印键的图标：一枚小小的朱文印 */
+.ico-seal {
+  display: inline-grid;
+  place-items: center;
+  width: 1.15em;
+  height: 1.15em;
+  border-radius: 2px;
+  background: var(--cinnabar);
+  color: var(--paper);
+  font-family: var(--brush);
+  font-size: 0.85em;
+  line-height: 1;
+  vertical-align: -0.1em;
+}
 
 .ghost.corner {
   position: fixed;
@@ -340,7 +354,7 @@ button.recording { background: var(--cinnabar); color: var(--paper); border-colo
   .vary::-webkit-scrollbar { display: none; }
   .seg, .reroll { flex: none; }
   .seg button { padding: 3px 8px; min-width: 32px; font-size: 16px; }
-  .actions { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+  .actions { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
   .actions button { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 5px 0; font-size: 11px; }
   .actions button span { font-size: 16px; }
 }
@@ -435,5 +449,160 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 
 @media (max-width: 560px) {
   .scrollbar { width: calc(100vw - 150px); top: max(70px, env(safe-area-inset-top)); }
-  body:has(.scrollbar:not([hidden])) .toast { top: 104px; }
+  .toast, body:has(.scrollbar:not([hidden])) .toast { top: max(112px, calc(env(safe-area-inset-top) + 96px)); max-width: calc(100vw - 40px); text-align: center; letter-spacing: 0.06em; }
+}
+
+/* ---------- 今日节气：标题下一枚小签 ---------- */
+.jieqi {
+  display: inline-flex;
+  align-items: stretch;
+  margin-top: 8px;
+  padding: 0;
+  border: 1px solid rgba(178, 42, 32, 0.5);
+  border-radius: 3px;
+  overflow: hidden;
+  background: rgba(250, 245, 232, 0.8);
+  backdrop-filter: blur(6px);
+  font-family: var(--brush);
+  font-size: 13px;
+  letter-spacing: 0.12em;
+  color: var(--ink);
+  pointer-events: auto;
+}
+.jieqi[hidden] { display: none; }
+.jieqi span { padding: 2px 8px; display: flex; align-items: center; }
+.jieqi .name { background: var(--cinnabar); color: var(--paper); font-size: 15px; letter-spacing: 0.1em; }
+.jieqi .name::before { content: "今日"; font-size: 11px; margin-right: 4px; opacity: 0.8; }
+.jieqi .next { color: var(--ink-soft); font-size: 12px; border-left: 1px dashed rgba(178, 42, 32, 0.35); }
+.jieqi:hover { background: rgba(255, 252, 244, 0.96); }
+.library .term {
+  display: inline-block;
+  margin-top: 5px;
+  padding: 0 6px;
+  border: 1px solid rgba(178, 42, 32, 0.4);
+  border-radius: 3px;
+  font-family: var(--brush);
+  font-size: 12px;
+  color: var(--cinnabar);
+  letter-spacing: 0.15em;
+}
+.library .term.now { background: var(--cinnabar); color: var(--paper); }
+.library .term.now::before { content: "今日 · "; }
+@media (max-width: 560px) {
+  .jieqi { margin-top: 4px; font-size: 12px; }
+  .jieqi .next { display: none; }
+}
+
+/* ---------- 钤印 ---------- */
+.sealcard { width: min(340px, calc(100vw - 24px)); padding: 16px; }
+.sealrow { display: flex; gap: 14px; align-items: center; }
+#sealPreview {
+  flex: none;
+  width: 104px;
+  height: 104px;
+  border-radius: 8px;
+  /* 印样盖在一小块宣纸上 */
+  background: #f3ecdc radial-gradient(circle at 30% 20%, rgba(255, 255, 255, 0.5), transparent 60%);
+  box-shadow: inset 0 0 0 1px var(--line);
+  padding: 8px;
+  mix-blend-mode: normal;
+}
+.sealform { display: grid; gap: 8px; min-width: 0; }
+#sealName {
+  width: 100%;
+  font: inherit;
+  font-family: var(--brush);
+  font-size: 22px;
+  letter-spacing: 0.25em;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(255, 253, 247, 0.8);
+  color: var(--ink);
+  outline: none;
+}
+#sealName:focus { border-color: rgba(178, 42, 32, 0.5); }
+.sealform .seg button { flex: 1; font-size: 13px; padding: 4px 0; }
+.sealform .seg { display: flex; }
+.suffix { font-size: 13px; color: var(--ink-soft); display: flex; align-items: center; gap: 6px; }
+.suffix input { accent-color: var(--cinnabar); margin: 0; }
+.suffix:has(input:disabled) { opacity: 0.4; }
+.sealtip { margin: 12px 0 10px; font-size: 13px; color: var(--ink-soft); letter-spacing: 0.08em; }
+.sealtip .count { color: var(--cinnabar); }
+.sealops { display: flex; gap: 8px; }
+.sealops button { font-size: 13px; padding: 6px 10px; }
+.sealops .primary { margin-left: auto; padding: 6px 16px; }
+.sealghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0.45;
+  mix-blend-mode: multiply;
+}
+.sealghost[hidden] { display: none; }
+.sealops .edit { display: none; }
+.sealcard.compact { padding: 10px 12px; }
+.sealcard.compact .sealrow { display: none; }
+.sealcard.compact .sealtip { margin: 0 0 8px; }
+.sealcard.compact .edit { display: inline-block; }
+
+/* ---------- 以画寻诗 ---------- */
+.sketchbtn {
+  flex: none;
+  width: 46px;
+  padding: 0;
+  border-radius: 12px;
+  font-family: var(--brush);
+  font-size: 22px;
+  color: var(--cinnabar);
+  border-color: rgba(178, 42, 32, 0.35);
+}
+.sketch {
+  position: fixed;
+  inset: 0;
+  z-index: 8;
+  /* 一层半透明的纸，底下的画隐约可见 */
+  background: radial-gradient(ellipse at 50% 40%, rgba(250, 246, 236, 0.86), rgba(238, 230, 212, 0.93));
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  animation: paper-in 0.5s ease-out;
+  transition: opacity 0.7s;
+}
+.sketch[hidden] { display: none; }
+.sketch.leaving { opacity: 0; pointer-events: none; }
+@keyframes paper-in { from { opacity: 0; } }
+.sketch canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+.sketch-head {
+  position: absolute;
+  top: max(20px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(620px, calc(100vw - 32px));
+  text-align: center;
+  pointer-events: none;
+}
+.sketch-head h2 { margin: 0 0 6px; font-family: var(--brush); font-weight: 400; font-size: 28px; letter-spacing: 0.3em; }
+.sketch-head p { margin: 0; font-size: 13px; line-height: 1.8; color: var(--ink-soft); letter-spacing: 0.05em; }
+.sketch-head b { color: var(--ink); font-weight: 600; }
+.sketch-head .seen { margin-top: 8px; font-family: var(--brush); font-size: 18px; color: var(--cinnabar); letter-spacing: 0.15em; }
+.sketch-ops {
+  position: absolute;
+  bottom: max(24px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 8px;
+  width: max-content;
+}
+.sketch-ops button { white-space: nowrap; }
+.sketch-ops .primary { padding: 8px 26px; font-size: 17px; }
+.sketch-ops .primary:disabled { opacity: 0.45; cursor: not-allowed; }
+@media (max-width: 560px) {
+  .sketchbtn { width: 40px; font-size: 19px; }
+  .sketch-head h2 { font-size: 22px; }
+  .sketch-head p { font-size: 12px; }
+  .sketch-ops button { font-size: 13px; padding: 7px 10px; }
+  .sketch-ops .primary { padding: 7px 18px; font-size: 15px; }
 }

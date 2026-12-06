@@ -160,7 +160,8 @@ export class Ambience {
     this.padGain.gain.setTargetAtTime(0.05, now, 2);
     this.rain.gain.setTargetAtTime(tags.rain ? 0.11 : 0, now, 1.2);
     this.water.gain.setTargetAtTime(tags.water ? (tags.waterfall ? 0.2 : 0.09) : 0, now, 1.2);
-    this.windG.gain.setTargetAtTime(tags.wind ? 0.12 : tags.snow ? 0.06 : 0.02, now, 1.2);
+    this.windBase = tags.wind ? 0.12 : tags.snow ? 0.06 : 0.02;
+    this.windG.gain.setTargetAtTime(this.windBase, now, 1.2);
 
     this.clearTimers();
     const slow = mood === 'sad' ? 1.6 : 1;
@@ -230,9 +231,29 @@ export class Ambience {
       o.stop(t + 0.3);
       const deg = this.scale[3 + Math.floor(Math.random() * 4)];
       this.pluck(this.root * 2 * Math.pow(2, deg / 12), t + 0.06);
+    } else if (kind === 'seal') {
+      // 钤印：石章落在纸上的一声闷响
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(140, t);
+      o.frequency.exponentialRampToValueAtTime(60, t + 0.12);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.35, t + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+      o.connect(g).connect(this.master);
+      o.start(t);
+      o.stop(t + 0.2);
     } else {
       this.pluck(this.root / 2 * Math.pow(2, this.scale[Math.floor(Math.random() * 3)] / 12), t);
     }
+  }
+
+  // 吹气时风声随之涨落（带宽也随风力打开，更像呼啸）
+  gust(g) {
+    if (!this.enabled || !this.ctx || Math.abs(g - (this.lastGust || 0)) < 0.02) return;
+    this.lastGust = g;
+    this.windG.gain.setTargetAtTime((this.windBase || 0.02) + g * 0.4, this.ctx.currentTime, g > 0.1 ? 0.08 : 0.5);
   }
 
   // 录制时把声景一并接入视频
