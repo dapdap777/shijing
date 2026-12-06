@@ -7,7 +7,13 @@
   --line: rgba(30, 28, 26, 0.14);
   --serif: "Noto Serif SC", "Songti SC", "STSong", "SimSun", serif;
   --brush: "Ma Shan Zheng", "STKaiti", "KaiTi", "Kaiti SC", "楷体", serif;
+  /* 底部避让：--nav 为安卓应用内浏览器里系统导航栏的高度（见 index.html），
+     --kb 为软键盘等遮住可视区底部的高度（见 main.js 的 fitVisual） */
+  --nav: 0px;
+  --kb: 0px;
 }
+/* 安卓三键导航栏高 48dp；手势导航条更矮，留同样的空也无妨 */
+html.inapp-android { --nav: 48px; }
 
 * { box-sizing: border-box; }
 
@@ -82,7 +88,7 @@ html, body {
 .panel {
   position: fixed;
   left: 50%;
-  bottom: max(22px, env(safe-area-inset-bottom));
+  bottom: calc(var(--nav) + max(22px, env(safe-area-inset-bottom)) + var(--kb));
   transform: translateX(-50%);
   width: min(640px, calc(100vw - 28px));
   padding: 14px;
@@ -92,7 +98,7 @@ html, body {
   -webkit-backdrop-filter: blur(14px) saturate(1.1);
   border: 1px solid var(--line);
   box-shadow: 0 18px 50px -20px rgba(30, 24, 16, 0.35);
-  transition: opacity 0.5s, transform 0.5s;
+  transition: opacity 0.5s, transform 0.5s, bottom 0.25s;
 }
 
 body.hide-ui .panel { opacity: 0; transform: translate(-50%, 24px); pointer-events: none; }
@@ -325,7 +331,7 @@ button.recording { background: var(--cinnabar); color: var(--paper); border-colo
   background: rgba(255, 253, 247, 0.8);
 }
 .library .ghost { width: 36px; height: 36px; padding: 0; border-radius: 50%; }
-.library ol { list-style: none; margin: 0; padding: 8px 10px max(18px, env(safe-area-inset-bottom)); overflow-y: auto; }
+.library ol { list-style: none; margin: 0; padding: 8px 10px calc(var(--nav) + max(18px, env(safe-area-inset-bottom))); overflow-y: auto; }
 .library li button {
   display: block;
   width: 100%;
@@ -346,7 +352,7 @@ button.recording { background: var(--cinnabar); color: var(--paper); border-colo
 
 /* ---------- 手机：面板更紧凑，意象单行横滑 ---------- */
 @media (max-width: 560px) {
-  .panel { padding: 10px; border-radius: 16px; bottom: max(10px, env(safe-area-inset-bottom)); }
+  .panel { padding: 10px; border-radius: 16px; bottom: calc(var(--nav) + max(10px, env(safe-area-inset-bottom)) + var(--kb)); }
   .chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 8px 0; min-height: 30px; }
   .chips::-webkit-scrollbar { display: none; }
   .chip, .chips .hint { flex: none; }
@@ -589,7 +595,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .sketch-head .seen { margin-top: 8px; font-family: var(--brush); font-size: 18px; color: var(--cinnabar); letter-spacing: 0.15em; }
 .sketch-ops {
   position: absolute;
-  bottom: max(24px, env(safe-area-inset-bottom));
+  bottom: calc(var(--nav) + max(24px, env(safe-area-inset-bottom)));
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -608,3 +614,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 }
 /* 吹气键：风力计 */
 #blow { background-image: linear-gradient(to right, rgba(178, 42, 32, 0.22) calc(var(--gust, 0) * 100%), transparent 0); }
+/* 手机上的长卷：进度条占了标题下方，节气签暂且收起 */
+@media (max-width: 560px) {
+  body:has(.scrollbar:not([hidden])) .jieqi { display: none; }
+}

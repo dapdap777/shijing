@@ -12,6 +12,17 @@
   <link rel="stylesheet" media="print" onload="this.media='all'"
         href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&family=Noto+Serif+SC:wght@400;600&display=swap" />
   <link rel="stylesheet" href="style.css" />
+  <script>
+    // 安卓上的应用内浏览器（微信、QQ、微博、抖音、支付宝、钉钉、飞书、小红书……以及一般的 WebView）
+    // 常把网页铺到系统导航栏底下，却不提供 safe-area-inset-bottom，底部的按键会被导航栏挡住。
+    // 网页量不出被挡了多少，只能按 UA 识别，再给底部留出一条导航栏的高度。
+    (function () {
+      var ua = navigator.userAgent;
+      if (/Android/i.test(ua) && /; wv\)|MicroMessenger|QQ\/|MQQBrowser|Weibo|aweme|NewsArticle|AlipayClient|DingTalk|Lark|Feishu|baiduboxapp|XiaoHongShu|xhsdiscover|Kwai/i.test(ua)) {
+        document.documentElement.classList.add('inapp-android');
+      }
+    })();
+  </script>
 </head>
 <body>
   <canvas id="scroll" aria-label="水墨画卷"></canvas>

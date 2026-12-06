@@ -831,6 +831,18 @@ function wake() {
 ['mousemove', 'mousedown', 'keydown', 'touchstart', 'wheel'].forEach((ev) => window.addEventListener(ev, wake, { passive: true }));
 wake();
 
+// 可视区底部被遮住时（多数是软键盘：布局视口不变、只缩可视区），把面板托到可视区之内
+function fitVisual() {
+  const vv = window.visualViewport;
+  if (!vv) return;
+  // 双指放大时可视区本来就小，不跟着动
+  const kb = vv.scale > 1.01 ? 0 : Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop));
+  document.documentElement.style.setProperty('--kb', `${kb}px`);
+}
+window.visualViewport?.addEventListener('resize', fitVisual);
+window.visualViewport?.addEventListener('scroll', fitVisual);
+fitVisual();
+
 // 尺寸变化：只在真正改变画幅时重画，且直接呈现成画（手机地址栏伸缩不会触发重播）
 let resizeTimer;
 let lastSize = [innerWidth, innerHeight];
