@@ -139,20 +139,16 @@ if (!only || 'interact'.includes(only)) {
     if (!term) errors.push('jieqi tag hidden');
     if (!(await page.$eval('#poem', (el) => el.value))) errors.push('no poem painted on bare open');
 
-    // 吹气：按住空格，画面要有变化
-    const snap = () => page.evaluate(() => {
-      const c = document.querySelector('#scroll');
-      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
-      let h = 0;
-      for (let i = 0; i < d.length; i += 4 * 211) h = (h * 31 + d[i] + d[i + 1]) | 0;
-      return h;
-    });
+    // 吹气：按住空格，风力升起；松开后风停
+    const gust = () => page.$eval('#blow', (el) => Number(el.style.getPropertyValue('--gust') || 0));
     await wake();
     await page.keyboard.down(' ');
     await page.waitForTimeout(1200);
-    const g = await snap();
+    const g1 = await gust();
     await page.keyboard.up(' ');
-    if (g === (await snap())) errors.push('blowing changed nothing');
+    await page.waitForTimeout(4000);
+    const g0 = await gust();
+    if (!(g1 > 0.5 && g0 < 0.1)) errors.push(`gust did not rise and fall: ${g1} → ${g0}`);
 
     // 钤印：刻印、盖两方，链接里要带上，新开也要还原
     await wake();

@@ -340,9 +340,16 @@ async function toggleSound() {
 // 麦克风里的气声 → 风力；没有麦克风时，按住「吹气」键或空格也能吹
 const breath = new Breath();
 let holdBlow = false;
+let shownGust = 0;
 stage.gustSource = () => {
   const g = Math.max(breath.read(), holdBlow ? 0.85 : 0);
   ambience.gust(g);
+  // 「吹气」键像一支风力计：风越大，朱色填得越满
+  const smooth = stage.gust;
+  if (Math.abs(smooth - shownGust) > 0.01) {
+    shownGust = smooth;
+    blowBtn.style.setProperty('--gust', smooth.toFixed(2));
+  }
   return g;
 };
 async function toggleBreath() {
