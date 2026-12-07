@@ -154,12 +154,21 @@ export function withOverrides(parsed, { time, season, variant = 0 } = {}) {
   if (season && SEASONS[season] && season !== parsed.season) {
     p.season = season;
     p.overridden.season = true;
+    const t = p.tags;
     if (season === 'winter') {
-      p.tags.snow = true;
-      p.tags.rain = false;
-      p.tags.flower = p.tags.plum;
+      t.snow = true;
+      t.rain = false;
+      t.flower = t.plum; // 冬天只剩梅花
+      t.firefly = t.butterfly = false; // 萤与蝶都过不了冬
     }
-    else if (parsed.season === 'winter' || parsed.tags.snow) p.tags.snow = false;
+    else if (parsed.season === 'winter' || parsed.tags.snow) t.snow = false;
+    // 物候跟着季节走：春花入夏已谢，入秋只剩菊桂；枫叶只在秋天红，别的季节是一树青枝（冬天则落尽）
+    if (season === 'summer' && t.flower && /桃|杏|梨|李花|海棠|梅(?!子)/.test(parsed.text)) t.flower = false;
+    if (season === 'autumn' && t.flower && !/菊|桂/.test(parsed.text)) t.flower = false;
+    if (season !== 'autumn' && t.maple) {
+      t.maple = false;
+      t.tree = true;
+    }
   }
   p.variant = variant;
   p.seed = variant ? hashString(`${parsed.text}~${variant}`) : parsed.seed;

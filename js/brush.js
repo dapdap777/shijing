@@ -589,8 +589,7 @@ export function drawHorse(ctx, x, y, s, ink, { dir = 1, rider = false, alpha = 1
 }
 
 // 荷叶荷花：叶以透视压扁的墨团表现，花为粉色尖瓣
-export function drawLotus(ctx, rng, cx, cy, spread, count, ink, { blossom = true, alpha = 1 } = {}) {
-  const leafInk = [48, 76, 58];
+export function drawLotus(ctx, rng, cx, cy, spread, count, ink, { blossom = true, alpha = 1, leafInk = [48, 76, 58] } = {}) {
   const items = Array.from({ length: count }, () => {
     const dx = rng.gauss() * spread;
     const dy = rng.gauss() * spread * 0.18;

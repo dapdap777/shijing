@@ -504,7 +504,9 @@ export class Scene {
       const P = this.layer(43, 2.0);
       const cx = W * (this.layout.bankSide < 0 ? 0.4 : 0.6);
       const blossom = parsed.season !== 'autumn' && parsed.season !== 'winter';
-      drawLotus(P, rng, cx, waterY + (H - waterY) * 0.26, Math.min(W * 0.3, H * 0.4), /接天|满|无穷/.test(parsed.text) ? 26 : 14, ink, { blossom });
+      // 秋荷叶黄，冬天只剩残荷枯叶
+      const leafInk = { autumn: [104, 100, 62], winter: [96, 90, 80] }[parsed.season];
+      drawLotus(P, rng, cx, waterY + (H - waterY) * 0.26, Math.min(W * 0.3, H * 0.4), /接天|满|无穷/.test(parsed.text) ? 26 : 14, ink, { blossom, leafInk });
     }
 
     if (parsed.tags.bridge) {
@@ -695,7 +697,8 @@ export class Scene {
       const o = origins[Math.floor(rng() * origins.length)];
       return { x: o[0] + (rng() - 0.5) * 6, y: o[1], l: h * (0.25 + rng() * 0.35), p: rng() * 6 };
     });
-    const green = this.parsed.season === 'autumn' ? [120, 110, 60] : [64, 100, 64];
+    // 春夏青青，秋天泛黄，冬天只剩灰褐的枯条
+    const green = { autumn: [120, 110, 60], winter: [118, 112, 100] }[this.parsed.season] || [64, 100, 64];
     this.dynamic(55, 2.4, (ctx, t, a) => {
       ctx.lineWidth = 1.1;
       ctx.setLineDash([3, 2.5]);

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { termDate, currentTerm, JIEQI, JIEQI_NAMES } from '../js/jieqi.js';
 import { sealText, sealLayout, encodeSeal, decodeSeal } from '../js/seal.js';
 import { classifyStroke, sketchTags, matchPoems } from '../js/sketch.js';
-import { parsePoem } from '../js/parser.js';
+import { parsePoem, withOverrides } from '../js/parser.js';
 import { POEMS } from '../js/poems.js';
 
 // ---------- 节气 ----------
@@ -46,6 +46,23 @@ test('字面上的假意象：几日、灯花、稻花、梅子黄时、荷尽�
   assert.equal(parsePoem('荷尽已无擎雨盖，菊残犹有傲霜枝').season, 'autumn');
   assert.equal(parsePoem('律回岁晚冰霜少').time, 'day');
   assert.equal(parsePoem('白露为霜').season, 'autumn');
+});
+
+test('换季时物候跟着变：春花入夏谢、入秋只剩菊桂，枫叶只在秋天红，萤蝶不过冬', () => {
+  const as = (text, season) => withOverrides(parsePoem(text), { season }).tags;
+  const peach = '竹外桃花三两枝，春江水暖鸭先知';
+  assert.equal(as(peach, 'summer').flower, false);
+  assert.equal(as(peach, 'autumn').flower, false);
+  assert.equal(as(peach, 'winter').flower, false);
+  assert.equal(as('采菊东篱下，悠然见南山', 'autumn').flower, true);
+  assert.equal(as('墙角数枝梅，凌寒独自开', 'winter').flower, true);
+  const maple = '停车坐爱枫林晚，霜叶红于二月花';
+  assert.equal(as(maple, 'spring').maple, false);
+  assert.equal(as(maple, 'spring').tree, true);
+  assert.equal(as(maple, 'autumn').maple, parsePoem(maple).tags.maple);
+  assert.equal(as('银烛秋光冷画屏，轻罗小扇扑流萤', 'winter').firefly, false);
+  assert.equal(as('儿童急走追黄蝶，飞入菜花无处寻', 'winter').butterfly, false);
+  assert.equal(as('儿童急走追黄蝶，飞入菜花无处寻', 'summer').butterfly, true);
 });
 
 // ---------- 钤印 ----------
