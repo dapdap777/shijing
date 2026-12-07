@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { termDate, currentTerm, JIEQI, JIEQI_NAMES } from '../js/jieqi.js';
 import { sealText, sealLayout, encodeSeal, decodeSeal } from '../js/seal.js';
-import { classifyStroke, sketchTags, matchPoems } from '../js/sketch.js';
+import { classifyStroke, sketchTags, matchPoems, SKETCH_GUIDE, guideStrokes } from '../js/sketch.js';
 import { parsePoem, withOverrides } from '../js/parser.js';
 import { POEMS, CATS, findPoem } from '../js/poems.js';
 
@@ -215,4 +215,17 @@ test('寻诗：画了什么，排在最前的诗就都有什么', () => {
   const b = best([SHAPES.boat, SHAPES.water, ...Array.from({ length: 4 }, (_, i) => line(300 + i * 90, 200, 310 + i * 90, 240))]);
   assert.deepEqual(b.top.hit.sort(), ['boat', 'rain', 'water']);
   assert.deepEqual(matchPoems({}, POEMS, parsePoem), []);
+});
+
+test('画法图例：每种示范画法，在电脑、手机、平板的画板上都认得出，且不多认别的', () => {
+  const keys = SKETCH_GUIDE.map((g) => g.key);
+  // 寻诗用得上的意象，图例里都有
+  for (const k of ['moon', 'sun', 'mountain', 'water', 'cloud', 'bird', 'boat', 'tree', 'flower', 'lotus', 'rain', 'snow', 'star']) assert.ok(keys.includes(k), k);
+  for (const [w, h] of [[1280, 800], [393, 740], [1024, 1366]]) {
+    for (const g of SKETCH_GUIDE) {
+      const { tags } = sketchTags(guideStrokes(g, w, h), w, h);
+      const want = g.key === 'star' ? ['moon', 'star'] : [g.key];
+      assert.deepEqual(Object.keys(tags).sort(), want, `${w}x${h} ${g.label}: ${JSON.stringify(tags)}`);
+    }
+  }
 });

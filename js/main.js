@@ -7,7 +7,7 @@ import { LEXICON } from './lexicon.js';
 import { currentTerm, JIEQI } from './jieqi.js';
 import { Breath } from './breath.js';
 import { SketchPad } from './sketchpad.js';
-import { matchPoems, SKETCH_LABELS } from './sketch.js';
+import { matchPoems, SKETCH_LABELS, SKETCH_GUIDE } from './sketch.js';
 import { carveSeal, sealText, encodeSeal, decodeSeal, SEAL_FONT } from './seal.js';
 import { colophonDate, cleanColophon, cleanName, splitColophons, joinColophons, signature, nameSealText, MAX_COLOPHONS } from './colophon.js';
 
@@ -681,11 +681,64 @@ const pad = new SketchPad($('#sketch'), {
     sketchFind.disabled = !keys.length;
   },
 });
+// 画法图例：每样意象一张小图（与示范、测试同一份笔画），点一下就在纸上示范一遍
+const sketchGuide = $('#sketchGuide');
+function buildSketchGuide() {
+  const list = $('#sketchGuideList');
+  if (list.childElementCount) return;
+  const NS = 'http://www.w3.org/2000/svg';
+  for (const g of SKETCH_GUIDE) {
+    const li = document.createElement('li');
+    const b = document.createElement('button');
+    b.type = 'button';
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '-0.08 -0.08 1.16 1.16');
+    svg.setAttribute('aria-hidden', 'true');
+    for (const st of g.strokes) {
+      if (st.length === 1) {
+        const c = document.createElementNS(NS, 'circle');
+        c.setAttribute('cx', st[0][0]);
+        c.setAttribute('cy', st[0][1]);
+        c.setAttribute('r', 0.035);
+        svg.append(c);
+        continue;
+      }
+      const pl = document.createElementNS(NS, 'polyline');
+      pl.setAttribute('points', st.map(([x, y]) => `${x.toFixed(3)},${y.toFixed(3)}`).join(' '));
+      svg.append(pl);
+    }
+    const name = document.createElement('b');
+    name.textContent = g.label;
+    const how = document.createElement('span');
+    how.textContent = g.how;
+    b.append(svg, name, how);
+    b.addEventListener('click', () => {
+      toggleSketchGuide(false);
+      pad.demo(g);
+    });
+    li.append(b);
+    list.append(li);
+  }
+}
+function toggleSketchGuide(open = sketchGuide.hidden) {
+  if (open) buildSketchGuide();
+  sketchGuide.hidden = !open;
+}
+$('#sketchGuideBtn').addEventListener('click', () => toggleSketchGuide());
+$('#sketchGuideClose').addEventListener('click', () => toggleSketchGuide(false));
+
 function openSketch() {
   closeSeal();
   hideLexicon();
   stopCycle();
   pad.show();
+  // 头一回打开，先把画法摊开
+  let seen = true;
+  try {
+    seen = localStorage.getItem('shijing.sketchGuide') === '1';
+    localStorage.setItem('shijing.sketchGuide', '1');
+  } catch {}
+  toggleSketchGuide(!seen);
 }
 function findBySketch() {
   const ranked = matchPoems(pad.tags, POEMS, parsePoem);
@@ -932,7 +985,7 @@ $('#panelShow').addEventListener('click', () => setUiHidden(false));
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
-    if (pad.open) return pad.hide();
+    if (pad.open) return sketchGuide.hidden ? pad.hide() : toggleSketchGuide(false);
     hideLexicon();
     if (sealMode) closeSeal();
     closeColophon();

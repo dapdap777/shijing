@@ -1,5 +1,5 @@
 // 画板：在画上铺一层半透明的纸，随手画几笔，边画边标出认得的意象。
-import { sketchTags, SKETCH_PICK, SKETCH_LABELS } from './sketch.js';
+import { sketchTags, SKETCH_PICK, SKETCH_LABELS, guideStrokes } from './sketch.js';
 
 const INK = '30,28,26';
 
@@ -48,6 +48,7 @@ export class SketchPad {
   }
 
   hide() {
+    cancelAnimationFrame(this.demoRaf);
     this.closePicker();
     // 纸慢慢淡去，底下的画显出来
     this.root.classList.add('leaving');
@@ -68,6 +69,7 @@ export class SketchPad {
   }
 
   clear() {
+    cancelAnimationFrame(this.demoRaf);
     this.closePicker();
     this.strokes = [];
     this.forced = {};
@@ -151,6 +153,33 @@ export class SketchPad {
     this.strokes.push(this.cur);
     this.cur = null;
     this.update();
+  }
+
+  // 示范：照图例的画法一笔一笔画出来，画完照常识别
+  demo(entry) {
+    this.closePicker();
+    cancelAnimationFrame(this.demoRaf);
+    const strokes = guideStrokes(entry, this.W, this.H).map((st) => st.map(([x, y], i) => [x, y, 3 + 3 * Math.sin((Math.PI * (i + 1)) / (st.length + 1))]));
+    let k = 0;
+    let shown = 0;
+    let t0 = performance.now();
+    const step = (now) => {
+      const st = strokes[k];
+      // 一笔约 0.35 秒（点是一下），笔与笔之间稍停
+      const n = Math.min(st.length, Math.ceil(((now - t0) / (st.length > 2 ? 350 : 60)) * st.length));
+      for (let i = Math.max(1, shown); i < n; i++) this.seg(st[i - 1], st[i]);
+      shown = n;
+      if (n >= st.length) {
+        this.strokes.push(st);
+        k++;
+        shown = 0;
+        t0 = now + 90;
+        if (k >= strokes.length) return this.update();
+        this.update();
+      }
+      this.demoRaf = requestAnimationFrame(step);
+    };
+    this.demoRaf = requestAnimationFrame(step);
   }
 
   // 实笔：不透明的墨色，接头处不会叠出深点

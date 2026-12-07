@@ -230,6 +230,14 @@ if (!only || 'interact'.includes(only)) {
     await wake();
     await page.click('#sketchBtn');
     await page.waitForTimeout(400);
+    // 头一回打开先摊开画法；点「荷」，纸上示范一笔并认出来
+    if (await page.$eval('#sketchGuide', (el) => el.hidden)) errors.push('sketch guide not shown on first open');
+    if ((await page.$$('#sketchGuideList li')).length < 13) errors.push('sketch guide incomplete');
+    await page.click('#sketchGuideList li button:has-text("荷")');
+    await page.waitForTimeout(900);
+    if (!(await page.$eval('#sketchSeen', (el) => el.textContent)).includes('荷')) errors.push('guide demo not recognised');
+    if (!(await page.$eval('#sketchGuide', (el) => el.hidden))) errors.push('sketch guide stayed open');
+    await page.click('#sketchClear');
     const stroke = async (pts) => {
       await page.mouse.move(...pts[0]);
       await page.mouse.down();

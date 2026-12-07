@@ -380,3 +380,58 @@ export function matchPoems(tags, poems, parse) {
     .filter((r) => r.hit.length)
     .sort((a, b) => b.score - a.score);
 }
+
+// ---------- 画法图例 ----------
+// 每样意象一种示范画法：strokes 画在一个单位方框里（0–1），place 说明方框放在画板何处（中心的横、纵比例）、
+// 多大（占画板短边的比例）。图例的小图、点一下示范落笔、单元测试，用的都是这同一份笔画。
+const ring = (cx, cy, r, ry = r, a0 = 0, a1 = Math.PI * 2, n = 28) =>
+  Array.from({ length: n + 1 }, (_, i) => [cx + r * Math.cos(a0 + ((a1 - a0) * i) / n), cy + ry * Math.sin(a0 + ((a1 - a0) * i) / n)]);
+const seg = (x0, y0, x1, y1, n = 8) => Array.from({ length: n + 1 }, (_, i) => [x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * i) / n]);
+const path = (...pts) => pts.slice(1).flatMap((q, i) => seg(...pts[i], ...q, 6).slice(i ? 1 : 0));
+const wave = (x0, x1, y, amp, n) => Array.from({ length: 41 }, (_, i) => [x0 + ((x1 - x0) * i) / 40, y + amp * Math.sin((i / 40) * Math.PI * 2 * n)]);
+
+export const SKETCH_GUIDE = [
+  { key: 'moon', label: '月', how: '画一个圈', place: [0.72, 0.22, 0.16], strokes: [ring(0.5, 0.5, 0.42)] },
+  {
+    key: 'sun', label: '日', how: '圈外一圈短线，或往圈里涂几笔', place: [0.26, 0.22, 0.24],
+    strokes: [ring(0.5, 0.5, 0.24), ...Array.from({ length: 6 }, (_, i) => {
+      const a = (i / 6) * Math.PI * 2;
+      return seg(0.5 + Math.cos(a) * 0.33, 0.5 + Math.sin(a) * 0.33, 0.5 + Math.cos(a) * 0.46, 0.5 + Math.sin(a) * 0.46, 4);
+    })],
+  },
+  { key: 'mountain', label: '山', how: '一笔起伏，两头低、中间高', place: [0.5, 0.48, 0.55], strokes: [path([0.02, 0.85], [0.3, 0.2], [0.5, 0.6], [0.72, 0.35], [0.98, 0.85])] },
+  { key: 'water', label: '水', how: '低处一道长长的横线', place: [0.5, 0.84, 0.75], strokes: [seg(0, 0.5, 1, 0.52, 20)] },
+  { key: 'cloud', label: '云', how: '高处一道波浪线', place: [0.5, 0.3, 0.5], strokes: [wave(0, 1, 0.5, 0.07, 2)] },
+  { key: 'bird', label: '鸟', how: '小小的尖底 ∨，像展开的双翅', place: [0.62, 0.3, 0.08], strokes: [path([0.05, 0.25], [0.5, 0.65], [0.95, 0.25])] },
+  {
+    key: 'boat', label: '舟', how: '圆底或平底的 ︶，可加桅杆和帆', place: [0.5, 0.72, 0.2],
+    strokes: [path([0.05, 0.62], [0.25, 0.85], [0.75, 0.85], [0.95, 0.62]), seg(0.5, 0.8, 0.5, 0.15), path([0.52, 0.18], [0.8, 0.6], [0.52, 0.6])],
+  },
+  { key: 'tree', label: '树', how: '一道竖线，顶上加一个大圈作树冠', place: [0.2, 0.55, 0.4], strokes: [seg(0.5, 0.98, 0.5, 0.45, 12), ring(0.5, 0.27, 0.2, 0.18)] },
+  { key: 'flower', label: '花', how: '细茎顶上一个小圈', place: [0.8, 0.62, 0.14], strokes: [seg(0.5, 1, 0.5, 0.42, 10), ring(0.5, 0.25, 0.17)] },
+  { key: 'lotus', label: '荷', how: '低处画一个圈，是一片荷叶', place: [0.35, 0.78, 0.15], strokes: [ring(0.5, 0.5, 0.45, 0.4)] },
+  {
+    key: 'rain', label: '雨', how: '三道以上短短的斜线', place: [0.5, 0.4, 0.3],
+    strokes: Array.from({ length: 5 }, (_, i) => seg(0.08 + i * 0.2, 0.2 + (i % 2) * 0.2, 0.14 + i * 0.2, 0.5 + (i % 2) * 0.2, 4)),
+  },
+  {
+    key: 'snow', label: '雪', how: '满纸点上四点以上', place: [0.5, 0.5, 0.8],
+    strokes: [[0.1, 0.15], [0.45, 0.1], [0.85, 0.2], [0.25, 0.45], [0.7, 0.5], [0.15, 0.8], [0.55, 0.85], [0.9, 0.75]].map((p) => [p]),
+  },
+  {
+    key: 'star', label: '星', how: '画了月，再在高处点几点', place: [0.5, 0.22, 0.4],
+    strokes: [ring(0.5, 0.5, 0.15), ...[[0.08, 0.15], [0.3, 0.08], [0.75, 0.12], [0.92, 0.3], [0.15, 0.6]].map((p) => [p])],
+  },
+];
+
+// 示范笔画落在画板上的坐标；一个点的「笔画」补成极短的一笔，和手点下去时一样
+export function guideStrokes(entry, W, H) {
+  const [px, py, s] = entry.place;
+  const u = Math.min(W, H) * s;
+  const ox = px * W - u / 2;
+  const oy = py * H - u / 2;
+  return entry.strokes.map((st) => {
+    const pts = st.map(([x, y]) => [ox + x * u, oy + y * u]);
+    return pts.length === 1 ? [pts[0], [pts[0][0] + 0.5, pts[0][1] + 0.5]] : pts;
+  });
+}
