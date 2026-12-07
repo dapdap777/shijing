@@ -592,7 +592,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .sketch-head h2 { margin: 0 0 6px; font-family: var(--brush); font-weight: 400; font-size: 28px; letter-spacing: 0.3em; }
 .sketch-head p { margin: 0; font-size: 13px; line-height: 1.8; color: var(--ink-soft); letter-spacing: 0.05em; }
 .sketch-head b { color: var(--ink); font-weight: 600; }
-.sketch-head .seen { margin-top: 8px; font-family: var(--brush); font-size: 18px; color: var(--cinnabar); letter-spacing: 0.15em; }
+.sketch-head .seen { margin-top: 8px; font-family: var(--brush); font-size: 14px; line-height: 1.6; color: var(--cinnabar); letter-spacing: 0.15em; white-space: pre-line; }
+.sketch-head .seen::first-line { font-size: 18px; }
 .sketch-ops {
   position: absolute;
   bottom: calc(var(--nav) + max(24px, env(safe-area-inset-bottom)));

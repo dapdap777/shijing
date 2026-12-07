@@ -1,5 +1,5 @@
 // 画板：在画上铺一层半透明的纸，随手画几笔，边画边标出认得的意象。
-import { sketchTags } from './sketch.js';
+import { sketchTags, SKETCH_SWAP } from './sketch.js';
 
 const INK = '30,28,26';
 
@@ -13,6 +13,8 @@ export class SketchPad {
     this.cur = null;
     this.marks = [];
     this.tags = {};
+    this.forced = {}; // 用户点标注改过的笔画：{ 第几笔: 意象 }
+    this.hits = []; // 可点的标注
     const c = this.canvas;
     c.addEventListener('pointerdown', (e) => this.down(e));
     c.addEventListener('pointermove', (e) => this.move(e));
@@ -52,11 +54,13 @@ export class SketchPad {
 
   clear() {
     this.strokes = [];
+    this.forced = {};
     this.update();
   }
 
   undo() {
     this.strokes.pop();
+    delete this.forced[this.strokes.length];
     this.update();
   }
 
@@ -65,9 +69,19 @@ export class SketchPad {
     return [e.clientX - r.left, e.clientY - r.top];
   }
 
+  // 点到鸟、舟的红字：两者互换，不落笔
+  swapAt(x, y) {
+    const hit = this.hits.find((h) => Math.hypot(x - h.x, y - h.y) < 22);
+    if (!hit) return false;
+    this.forced[hit.i] = SKETCH_SWAP[hit.kind];
+    this.update();
+    return true;
+  }
+
   down(e) {
-    this.canvas.setPointerCapture(e.pointerId);
     const [x, y] = this.local(e);
+    if (this.swapAt(x, y)) return;
+    this.canvas.setPointerCapture(e.pointerId);
     this.cur = [[x, y, 3]];
     this.lastT = performance.now();
     this.width = 6;
@@ -111,7 +125,7 @@ export class SketchPad {
   }
 
   update() {
-    const { tags, marks } = sketchTags(this.strokes.map((s) => s.map(([x, y]) => [x, y])), this.W, this.H);
+    const { tags, marks } = sketchTags(this.strokes.map((s) => s.map(([x, y]) => [x, y])), this.W, this.H, this.forced);
     this.tags = tags;
     this.marks = marks;
     this.redraw();
@@ -137,6 +151,7 @@ export class SketchPad {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const placed = [];
+    this.hits = [];
     for (const m of this.marks) {
       if (!m.label) continue;
       if (m.kind === 'dot' || m.kind === 'slash') {
@@ -153,6 +168,28 @@ export class SketchPad {
       ctx.fill();
       ctx.fillStyle = '#f4eee0';
       ctx.fillText(m.label, x, y + 1);
+      // 鸟、舟可点：右下角一个小小的「互换」角标
+      if (SKETCH_SWAP[m.kind]) {
+        this.hits.push({ x, y, i: m.i, kind: m.kind });
+        swapMark(ctx, x + r + 7, y + r - 3);
+      }
     }
   }
+}
+
+// 互换角标：上一道向右、下一道向左的小箭头
+function swapMark(ctx, x, y) {
+  ctx.save();
+  ctx.strokeStyle = 'rgba(178,42,32,0.9)';
+  ctx.lineWidth = 1.4;
+  ctx.lineCap = ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x - 4.5, y - 2.5);
+  ctx.lineTo(x + 4.5, y - 2.5);
+  ctx.lineTo(x + 2, y - 5);
+  ctx.moveTo(x + 4.5, y + 2.5);
+  ctx.lineTo(x - 4.5, y + 2.5);
+  ctx.lineTo(x - 2, y + 5);
+  ctx.stroke();
+  ctx.restore();
 }

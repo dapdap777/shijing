@@ -55,6 +55,27 @@ export const SKETCH_LABELS = {
   tree: '树', flower: '花', lotus: '荷', dot: '点', slash: '丝',
 };
 
+// 鸟还是舟：返回 [kind, lean]。主要看底部的形状，其次是宽扁、大小，画在多高只作轻微参考
+function birdOrBoat(pts, box, cy, U) {
+  const { w, h, y } = box;
+  const bottom = y + h;
+  // 底部那一截（下方 25%）占了多宽：∨ 尖底很窄，︶ 圆底、\_/ 平底很宽
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const [px, py] of pts) {
+    if (py < bottom - h * 0.25) continue;
+    lo = Math.min(lo, px);
+    hi = Math.max(hi, px);
+  }
+  const flat = (hi - lo) / Math.max(1, w);
+  const clamp = (v, m) => Math.max(-m, Math.min(m, v));
+  const lean = (flat - 0.36) * 7 + clamp((w / Math.max(1, h) - 2.6) * 0.35, 0.8) + clamp((w / U - 0.11) * 6, 0.7) + (cy - 0.5) * 2;
+  return [lean > 0 ? 'boat' : 'bird', lean];
+}
+
+// 点标注可以互换的意象：认错时一点就改
+export const SKETCH_SWAP = { bird: 'boat', boat: 'bird' };
+
 // 认一笔：points 为 [[x, y], ...]（画布坐标），W、H 为画布尺寸
 export function classifyStroke(points, W, H) {
   if (!points?.length) return null;
@@ -85,7 +106,8 @@ export function classifyStroke(points, W, H) {
   // 标注落在笔画的最高处（横线则在右端）
   const top = pts.reduce((a, p) => (p[1] < a[1] ? p : a), pts[0]);
   const right = pts.reduce((a, p) => (p[0] > a[0] ? p : a), pts[0]);
-  const out = (kind) => ({ kind, label: SKETCH_LABELS[kind], box, cx, cy, anchor: kind === 'water' || kind === 'cloud' ? right : top });
+  // lean：鸟与舟的倾向，负为鸟、正为舟，整幅图里再参考水面的位置
+  const out = (kind, lean) => ({ kind, label: SKETCH_LABELS[kind], box, cx, cy, lean, anchor: kind === 'water' || kind === 'cloud' ? right : top });
 
   // 点：雪、星
   if (size < U * 0.03) return out('dot');
@@ -113,25 +135,35 @@ export function classifyStroke(points, W, H) {
   // 竖长：树干、竹；来回之字形也是树
   if (h > w * 2 && h > H * 0.1) return out('tree');
   if (h > w * 0.9 && xTurns(pts, Math.max(4, w * 0.15)) >= 3) return out('tree');
-  // 中间下凹的小弧（∨、︶）：高处是飞鸟，水面是小舟
+  // 中间下凹的小弧（∨、︶）：看底是尖是平——尖底（∨、两翅相接）是飞鸟，圆底、平底（︶、\_/）是小舟
   const ends = Math.min(start[1], end[1]);
   const sag = maxY - ends;
   if (w < W * 0.3 && w > h * 1.3 && t.valleys >= 1 && sag > h * 0.6) {
-    return out(cy < 0.5 ? 'bird' : 'boat');
+    // 两个以上的凹（︶︶）是展翅的鸟
+    if (t.valleys >= 2) return out('bird', -2);
+    return out(...birdOrBoat(pts, box, cy, U));
   }
-  // 两端低、中间隆起：山（一峰或数峰），小的「︵︵」在高处是飞鸟
+  // 两端低、中间隆起：山（一峰或数峰）；小而扁的「︵︵」是飞鸟，不论画在多高
   const rise = Math.max(start[1], end[1]) - minY;
   if (t.peaks >= 1 && rise > h * 0.5) {
-    if (w < W * 0.12 && cy < 0.45 && h < w * 0.8) return out('bird');
+    if (w < U * 0.16 && h < w * 0.8 && (t.peaks >= 2 ? cy < 0.75 : cy < 0.45)) return out('bird', -2);
     return out('mountain');
   }
-  if (cy > 0.55 && w > h * 1.6) return out('boat');
+  // 闭合的扁长圈：画在低处是船身，高处是一朵云
+  if (closed && round >= 1.8 && w < W * 0.35) return out(cy > 0.4 ? 'boat' : 'cloud', cy > 0.4 ? 2 : 0);
+  if (cy > 0.55 && w > h * 1.6) return out('boat', 1);
   return out(null); // 认不出：仍保留位置，可能是往圈里涂的几笔
 }
 
 // 整幅草图 → 意象（含数量），点多是雪，斜线多是雨
-export function sketchTags(strokes, W, H) {
-  let marks = strokes.map((s) => classifyStroke(s, W, H)).filter(Boolean);
+// forced：{ 第几笔: 意象 }，用户点标注改过的笔画，以用户为准
+export function sketchTags(strokes, W, H, forced = {}) {
+  let marks = strokes.map((s, i) => {
+    const m = classifyStroke(s, W, H);
+    if (m) m.i = i;
+    if (m && forced[i]) Object.assign(m, { kind: forced[i], label: SKETCH_LABELS[forced[i]], forced: true, lean: null });
+    return m;
+  }).filter(Boolean);
   const label = (m) => (m.label = SKETCH_LABELS[m.kind] || '');
   // 先画圈、再往圈里涂几笔：月变成日
   for (const m of marks) {
@@ -145,6 +177,17 @@ export function sketchTags(strokes, W, H) {
     }
   }
   marks = marks.filter((m) => m.kind);
+  // 鸟与舟拿不准时看水：贴着水面的是舟，远在水面之上的是鸟
+  const waters = marks.filter((m) => m.kind === 'water');
+  for (const m of marks) {
+    if ((m.kind !== 'bird' && m.kind !== 'boat') || m.lean == null || !waters.length) continue;
+    const foot = (m.box.y + m.box.h) / H;
+    const near = Math.min(...waters.map((o) => Math.abs(foot - (o.box.y + o.box.h / 2) / H)));
+    const above = waters.every((o) => foot < (o.box.y + o.box.h / 2) / H - 0.12);
+    const lean = m.lean + (near < 0.06 ? 2.5 : above ? -1.5 : 0);
+    m.kind = lean > 0 ? 'boat' : 'bird';
+    label(m);
+  }
   const tags = {};
   const add = (k) => (tags[k] = (tags[k] || 0) + 1);
   const dots = marks.filter((m) => m.kind === 'dot');

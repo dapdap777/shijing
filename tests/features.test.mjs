@@ -122,8 +122,26 @@ const SHAPES = {
 
 test('认笔画：圈是月、起伏是山、横线是水、高处的 v 是鸟、水上的 ︶ 是舟', () => {
   for (const [kind, pts] of Object.entries(SHAPES)) assert.equal(classifyStroke(pts, W, H)?.kind, kind, kind);
-  // 同样的 v，画在水面上就是舟
-  assert.equal(classifyStroke(poly([600, 600], [620, 615], [640, 600]), W, H).kind, 'boat');
+});
+
+test('鸟与舟看形状，不看高低：低处的 v 仍是鸟，高处的 ︶ 仍是舟；拿不准时贴着水面的是舟', () => {
+  const v = (x, y, s) => poly([x - s / 2, y - s * 0.35], [x, y], [x + s / 2, y - s * 0.35]);
+  const cup = (x, y, s) => Array.from({ length: 25 }, (_, i) => [x + (s / 2) * Math.cos(Math.PI - (i / 24) * Math.PI), y - s * 0.18 + s * 0.18 * Math.sin((i / 24) * Math.PI)]);
+  assert.equal(classifyStroke(v(500, 640, 60), W, H).kind, 'bird');
+  assert.equal(classifyStroke(cup(500, 160, 140), W, H).kind, 'boat');
+  assert.equal(classifyStroke(poly([400, 120], [440, 150], [560, 150], [600, 120]), W, H).kind, 'boat', '平底');
+  assert.equal(classifyStroke([...poly([400, 600], [430, 625], [550, 625], [580, 600]), ...line(580, 600, 400, 600)], W, H).kind, 'boat', '闭合船身');
+  // ︶︶ 与 ︵︵ 画得再低也是鸟
+  assert.equal(classifyStroke(poly([400, 560], [420, 580], [440, 560], [460, 580], [480, 560]), W, H).kind, 'bird');
+  // 又宽又扁的 v 两可：远在水面之上是鸟，贴着水面是舟
+  const wide = v(600, 560, 120).map(([x, y]) => [x, 560 - (560 - y) * 0.6]);
+  assert.deepEqual(sketchTags([wide, line(100, 700, 1100, 705)], W, H).tags, { bird: 1, water: 1 });
+  assert.deepEqual(sketchTags([wide, line(100, 565, 1100, 570)], W, H).tags, { boat: 1, water: 1 });
+});
+
+test('认错了可以改：指定某一笔的意象', () => {
+  const tags = sketchTags([SHAPES.bird, SHAPES.water], W, H, { 0: 'boat' }).tags;
+  assert.deepEqual(tags, { boat: 1, water: 1 });
 });
 
 test('整幅草图：点多为雪、斜线多为雨，往圈里涂几笔，月就成了日', () => {
