@@ -1,5 +1,5 @@
 // 画板：在画上铺一层半透明的纸，随手画几笔，边画边标出认得的意象。
-import { sketchTags, SKETCH_SWAP } from './sketch.js';
+import { sketchTags, SKETCH_PICK, SKETCH_LABELS } from './sketch.js';
 
 const INK = '30,28,26';
 
@@ -15,6 +15,20 @@ export class SketchPad {
     this.tags = {};
     this.forced = {}; // 用户点标注改过的笔画：{ 第几笔: 意象 }
     this.hits = []; // 可点的标注
+    // 点标注弹出的意象选单
+    this.picker = document.createElement('div');
+    this.picker.className = 'sketch-pick';
+    this.picker.hidden = true;
+    this.picker.setAttribute('role', 'menu');
+    for (const k of SKETCH_PICK) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.dataset.kind = k;
+      b.textContent = k === 'none' ? '不算' : SKETCH_LABELS[k];
+      b.addEventListener('click', () => this.pick(k));
+      this.picker.append(b);
+    }
+    root.append(this.picker);
     const c = this.canvas;
     c.addEventListener('pointerdown', (e) => this.down(e));
     c.addEventListener('pointermove', (e) => this.move(e));
@@ -34,6 +48,7 @@ export class SketchPad {
   }
 
   hide() {
+    this.closePicker();
     // 纸慢慢淡去，底下的画显出来
     this.root.classList.add('leaving');
     setTimeout(() => {
@@ -53,12 +68,14 @@ export class SketchPad {
   }
 
   clear() {
+    this.closePicker();
     this.strokes = [];
     this.forced = {};
     this.update();
   }
 
   undo() {
+    this.closePicker();
     this.strokes.pop();
     delete this.forced[this.strokes.length];
     this.update();
@@ -69,18 +86,42 @@ export class SketchPad {
     return [e.clientX - r.left, e.clientY - r.top];
   }
 
-  // 点到鸟、舟的红字：两者互换，不落笔
-  swapAt(x, y) {
+  // 点到标注：弹出选单，指定这一笔画的是什么
+  openPicker(x, y) {
     const hit = this.hits.find((h) => Math.hypot(x - h.x, y - h.y) < 22);
     if (!hit) return false;
-    this.forced[hit.i] = SKETCH_SWAP[hit.kind];
-    this.update();
+    this.picking = hit;
+    const p = this.picker;
+    for (const b of p.children) b.classList.toggle('on', b.dataset.kind === (hit.kind || ''));
+    p.hidden = false;
+    const r = this.canvas.getBoundingClientRect();
+    const pw = p.offsetWidth;
+    const ph = p.offsetHeight;
+    p.style.left = `${Math.max(8, Math.min(r.width - pw - 8, x - pw / 2))}px`;
+    p.style.top = `${y + 20 + ph < r.height ? y + 18 : y - ph - 18}px`;
     return true;
+  }
+
+  closePicker() {
+    this.picker.hidden = true;
+    this.picking = null;
+  }
+
+  pick(kind) {
+    if (!this.picking) return;
+    this.forced[this.picking.i] = kind;
+    this.closePicker();
+    this.update();
   }
 
   down(e) {
     const [x, y] = this.local(e);
-    if (this.swapAt(x, y)) return;
+    if (!this.picker.hidden) {
+      // 选单开着时点别处：先收起选单，这一下不落笔
+      this.closePicker();
+      return;
+    }
+    if (this.openPicker(x, y)) return;
     this.canvas.setPointerCapture(e.pointerId);
     this.cur = [[x, y, 3]];
     this.lastT = performance.now();
@@ -162,34 +203,16 @@ export class SketchPad {
       const x = Math.min(this.W - r - 4, ax + r * 1.4);
       const y = Math.max(r + 4, ay - r * 1.2);
       placed.push({ label: m.label });
-      ctx.fillStyle = 'rgba(178,42,32,0.9)';
+      const unknown = !m.kind;
+      ctx.fillStyle = unknown ? 'rgba(120,112,100,0.75)' : 'rgba(178,42,32,0.9)';
       ctx.beginPath();
       ctx.roundRect(x - r, y - r, r * 2, r * 2, 3);
       ctx.fill();
       ctx.fillStyle = '#f4eee0';
       ctx.fillText(m.label, x, y + 1);
-      // 鸟、舟可点：右下角一个小小的「互换」角标
-      if (SKETCH_SWAP[m.kind]) {
-        this.hits.push({ x, y, i: m.i, kind: m.kind });
-        swapMark(ctx, x + r + 7, y + r - 3);
-      }
+      // 除了雨雪，每个标注都可以点开改
+      if (m.kind !== 'dot' && m.kind !== 'slash') this.hits.push({ x, y, i: m.i, kind: m.kind });
     }
   }
 }
 
-// 互换角标：上一道向右、下一道向左的小箭头
-function swapMark(ctx, x, y) {
-  ctx.save();
-  ctx.strokeStyle = 'rgba(178,42,32,0.9)';
-  ctx.lineWidth = 1.4;
-  ctx.lineCap = ctx.lineJoin = 'round';
-  ctx.beginPath();
-  ctx.moveTo(x - 4.5, y - 2.5);
-  ctx.lineTo(x + 4.5, y - 2.5);
-  ctx.lineTo(x + 2, y - 5);
-  ctx.moveTo(x + 4.5, y + 2.5);
-  ctx.lineTo(x - 4.5, y + 2.5);
-  ctx.lineTo(x - 2, y + 5);
-  ctx.stroke();
-  ctx.restore();
-}

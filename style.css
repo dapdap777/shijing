@@ -594,6 +594,14 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .sketch-head b { color: var(--ink); font-weight: 600; }
 .sketch-head .seen { margin-top: 8px; font-family: var(--brush); font-size: 14px; line-height: 1.6; color: var(--cinnabar); letter-spacing: 0.15em; white-space: pre-line; }
 .sketch-head .seen::first-line { font-size: 18px; }
+/* 点标注弹出的意象选单 */
+.sketch-pick { position: absolute; z-index: 3; display: grid; grid-template-columns: repeat(6, 38px); gap: 4px; padding: 6px; border-radius: 12px;
+  background: rgba(250, 246, 236, 0.97); box-shadow: 0 6px 24px rgba(40, 30, 20, 0.18), 0 0 0 1px rgba(60, 40, 30, 0.08); }
+.sketch-pick[hidden] { display: none; }
+.sketch-pick button { height: 38px; border: 0; border-radius: 8px; background: transparent; color: var(--ink, #2a2622); font-family: var(--brush); font-size: 19px; cursor: pointer; }
+.sketch-pick button:hover { background: rgba(178, 42, 32, 0.08); }
+.sketch-pick button.on { background: var(--cinnabar); color: #f6efe2; }
+.sketch-pick button[data-kind="none"] { grid-column: span 2; font-family: inherit; font-size: 13px; color: #8a8076; white-space: nowrap; }
 .sketch-ops {
   position: absolute;
   bottom: calc(var(--nav) + max(24px, env(safe-area-inset-bottom)));

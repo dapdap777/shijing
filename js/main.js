@@ -538,7 +538,7 @@ const pad = new SketchPad($('#sketch'), {
   onChange(tags) {
     const keys = Object.keys(tags);
     $('#sketchSeen').textContent = pad.strokes.length
-      ? keys.length ? `认出：${keys.map((k) => NAMES[k]).join('、')}${tags.bird || tags.boat ? '\n鸟和舟认错了？点一下红字就能互换' : ''}` : '还认不出画的是什么，再添几笔？'
+      ? `${keys.length ? `认出：${keys.map((k) => NAMES[k]).join('、')}` : '还认不出画的是什么'}\n认错了、认不出（?）的，点一下标注就能改`
       : '还没有落笔';
     sketchFind.disabled = !keys.length;
   },

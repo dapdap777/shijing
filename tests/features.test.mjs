@@ -139,9 +139,43 @@ test('鸟与舟看形状，不看高低：低处的 v 仍是鸟，高处的 ︶ 
   assert.deepEqual(sketchTags([wide, line(100, 565, 1100, 570)], W, H).tags, { boat: 1, water: 1 });
 });
 
+test('用户反馈的笔迹：手机上一个左短右长的对勾 ✓ 是鸟', () => {
+  // 取自用户截图（393×740 的画板）
+  const keys = [[63, 276], [70, 290], [78, 305], [85, 318], [91, 330], [96, 331], [110, 320], [125, 305], [138, 287], [147, 268], [152, 252]];
+  assert.equal(classifyStroke(keys, 393, 740).kind, 'bird');
+  // 手机上手指一路都在记点：底部会采到很多点，看上去没那么尖，也要认得出
+  const dense = keys.slice(1).flatMap((q, i) => line(...keys[i], ...q, 8));
+  assert.equal(classifyStroke(dense, 393, 740).kind, 'bird');
+});
+
+test('常见画法：月牙、带光芒的日、棒棒糖树、带帆的舟、几道小浪', () => {
+  const w = 393;
+  const h = 640;
+  const arc = (cx, cy, r, a0, a1, n = 40) => Array.from({ length: n + 1 }, (_, i) => [cx + r * Math.cos(a0 + ((a1 - a0) * i) / n), cy + r * Math.sin(a0 + ((a1 - a0) * i) / n)]);
+  const tags = (strokes) => sketchTags(strokes, w, h).tags;
+  assert.deepEqual(tags([arc(200, 120, 40, Math.PI * 0.35, Math.PI * 1.65)]), { moon: 1 }, '月牙 C');
+  const rays = Array.from({ length: 8 }, (_, i) => line(200 + Math.cos((i * Math.PI) / 4) * 34, 120 + Math.sin((i * Math.PI) / 4) * 34, 200 + Math.cos((i * Math.PI) / 4) * 50, 120 + Math.sin((i * Math.PI) / 4) * 50, 6));
+  assert.deepEqual(tags([arc(200, 120, 25, 0, Math.PI * 2), ...rays]), { sun: 1 }, '光芒');
+  assert.deepEqual(tags([line(200, 500, 200, 420), arc(200, 390, 30, Math.PI / 2, Math.PI * 2.5)]), { tree: 1 }, '棒棒糖树');
+  const hull = poly([140, 470], [160, 490], [240, 490], [260, 470]);
+  assert.deepEqual(tags([hull, poly([200, 469], [200, 400], [235, 460], [200, 466])]), { boat: 1 }, '帆');
+  assert.deepEqual(tags([hull, line(200, 488, 200, 410)]), { boat: 1 }, '桅');
+  const wave = (x0) => Array.from({ length: 25 }, (_, i) => [x0 + (80 * i) / 24, 520 + Math.sin((i / 24) * Math.PI * 2) * 9]);
+  assert.deepEqual(tags([wave(60), wave(160), wave(260)]), { water: 3 }, '小浪');
+});
+
 test('认错了可以改：指定某一笔的意象', () => {
   const tags = sketchTags([SHAPES.bird, SHAPES.water], W, H, { 0: 'boat' }).tags;
   assert.deepEqual(tags, { boat: 1, water: 1 });
+  // 认不出的笔画标「?」，指定后算数；「不算」的笔画不再标注
+  const scrawl = poly([300, 300], [380, 300], [300, 380], [380, 380]); // 一个「Z」
+  const r = sketchTags([scrawl], W, H);
+  assert.deepEqual(r.tags, {});
+  assert.equal(r.marks[0].label, '?');
+  assert.deepEqual(sketchTags([scrawl], W, H, { 0: 'mountain' }).tags, { mountain: 1 });
+  const gone = sketchTags([SHAPES.moon, SHAPES.water], W, H, { 0: 'none' });
+  assert.deepEqual(gone.tags, { water: 1 });
+  assert.equal(gone.marks.length, 1);
 });
 
 test('整幅草图：点多为雪、斜线多为雨，往圈里涂几笔，月就成了日', () => {
