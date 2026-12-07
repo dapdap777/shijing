@@ -156,3 +156,16 @@ test('意象词典覆盖每一个可识别的意象', () => {
     assert.ok(e.meaning && e.line && e.by, k);
   }
 });
+
+test('比喻里的雪不下雪，藕花是荷不是花', () => {
+  const a = parsePoem('乱石穿空，惊涛拍岸，卷起千堆雪。');
+  assert.equal(a.tags.snow, false);
+  assert.notEqual(a.season, 'winter');
+  assert.equal(parsePoem('回乐峰前沙似雪，受降城外月如霜。').tags.snow, false);
+  assert.equal(parsePoem('大漠沙如雪，燕山月似钩。').tags.snow, false);
+  const b = parsePoem('兴尽晚回舟，误入藕花深处。');
+  assert.equal(b.tags.lotus, true);
+  assert.equal(b.tags.flower, false);
+  // 真下雪的照旧
+  assert.equal(parsePoem('北风卷地白草折，胡天八月即飞雪。').tags.snow, true);
+});

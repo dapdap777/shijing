@@ -693,7 +693,8 @@ export class Scene {
     if (tags.flower) {
       const L = this.layer(52, 2.6);
       const white = winter || /梨|李|白梅|白花|雪/.test(parsed.text);
-      const petal = /桃|杏/.test(parsed.text) ? [222, 120, 140] : [200, 58, 76];
+      // 桃杏粉、菊桂金黄、梅为胭脂红
+      const petal = /桃|杏/.test(parsed.text) ? [222, 120, 140] : /菊|桂/.test(parsed.text) && !/梅/.test(parsed.text) ? [214, 160, 48] : [200, 58, 76];
       drawBlossomBranch(L, rng, W, H, -layout.textSide, ink, { petal, white });
     }
   }

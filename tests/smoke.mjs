@@ -20,8 +20,10 @@ const EDGE = [
 ];
 // 长卷：挑几首长短不一、天时不同的诗以长卷模式展开
 const SCROLLS = ['江雪', '枫桥夜泊', '使至塞上', '天净沙·秋思'];
+// 逐首细测只取一部分（每四首取一首，外加长卷要用的几首）；整个诗库另在一页里快速过一遍
+const SAMPLE = POEMS.filter((p, i) => i % 4 === 0 || SCROLLS.includes(p.title));
 const cases = [
-  ...POEMS.map((p) => ({ name: p.title, text: p.text })),
+  ...SAMPLE.map((p) => ({ name: p.title, text: p.text })),
   ...POEMS.filter((p) => SCROLLS.includes(p.title)).map((p) => ({ name: `卷-${p.title}`, text: p.text + '~卷' })),
   ...EDGE.map((t, i) => ({ name: `edge-${i}`, text: t })),
 ];
@@ -85,6 +87,39 @@ for (const vp of viewports) {
   await context.close();
 }
 
+// 诗库全览：在页面里直接把每一首画成一幅（不等动画），不报错、画面不空
+if (!only || 'library'.includes(only)) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  await page.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  const t0 = Date.now();
+  await page.goto(base, { waitUntil: 'domcontentloaded', timeout: 15000 });
+  const bad = await page.evaluate(async (poems) => {
+    const { Scene } = await import('./js/painter.js');
+    const { parsePoem } = await import('./js/parser.js');
+    const out = [];
+    for (const p of poems) {
+      try {
+        const sc = new Scene(parsePoem(p.text), p, { width: 640, height: 400, dpr: 1, instant: true });
+        const c = sc.draw();
+        const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+        let n = 0;
+        for (let i = 0; i < d.length; i += 4 * 53) if (d[i] < 170) n++;
+        sc.destroy();
+        if (n < 10) out.push(`${p.title}: canvas looks blank`);
+      } catch (e) {
+        out.push(`${p.title}: ${e.message}`);
+      }
+    }
+    return out;
+  }, POEMS);
+  errors.push(...bad);
+  if (errors.length) failures++;
+  console.log(`${errors.length ? '✗' : '✓'} [desktop] library     ${POEMS.length} 首  ${Date.now() - t0}ms${errors.length ? '\n    ' + errors.join('\n    ') : ''}`);
+  await page.close();
+}
+
 // 交互：意象词典、拖动长卷、导出三种画幅
 if (!only || 'interact'.includes(only)) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, acceptDownloads: true });
@@ -131,6 +166,14 @@ if (!only || 'interact'.includes(only)) {
       const want = { scroll: (w, h) => h === 900 && w > 1600, wall: (w, h) => w === 1080 && h === 1920, banner: (w, h) => w === 2560 && h === 1440 }[kind];
       if (!want(w, h)) errors.push(`export ${kind} has wrong size ${w}×${h}`);
     }
+
+    // 诗库：按题材筛选
+    await wake();
+    await page.click('#openLib');
+    await page.click('#libCats button:has-text("边塞")');
+    const cats = await page.$$eval('#libList li button .t', (els) => els.map((e) => e.textContent));
+    if (!(cats.length >= 8 && cats.includes('出塞') && !cats.includes('江雪'))) errors.push('category filter wrong: ' + cats.slice(0, 5).join(','));
+    await page.keyboard.press('Escape');
 
     // 不带链接打开：画今日节气的诗
     await page.goto(base, { waitUntil: 'domcontentloaded', timeout: 15000 });

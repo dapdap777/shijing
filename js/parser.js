@@ -11,23 +11,23 @@ export const IMAGERY = [
   { key: 'snow', label: '雪', chars: '雪', note: '飞雪漫天' },
   { key: 'frost', label: '霜', chars: '霜寒冰', note: '清寒' },
   { key: 'wind', label: '风', chars: '风飒', note: '风动万物' },
-  { key: 'water', label: '水', chars: '江河湖水溪泉海波浪川潭浦洲渚涛', note: '水天一色' },
+  { key: 'water', label: '水', chars: '江河湖水溪泉海波浪川潭浦洲渚涛池塘滩', note: '水天一色' },
   { key: 'waterfall', label: '瀑', chars: '瀑', words: ['飞流'], note: '飞流直下' },
   { key: 'boat', label: '舟', chars: '舟船帆棹橹舸蓑笠', words: ['渔火', '渔舟', '渔'], note: '一叶扁舟' },
   { key: 'bridge', label: '桥', chars: '桥', note: '小桥流水' },
-  { key: 'bird', label: '鸟', chars: '鸟禽莺燕鹂雀鸦啼鹜鸭', note: '飞鸟' },
+  { key: 'bird', label: '鸟', chars: '鸟禽莺燕鹂雀鸦啼鹜鸭鹅鸳鸯鹊鹰', note: '飞鸟' },
   { key: 'goose', label: '雁', chars: '雁鸿', note: '雁阵' },
   { key: 'crane', label: '鹤', chars: '鹤鹭鸥', note: '白鹤' },
   { key: 'pine', label: '松', chars: '松柏', note: '苍松' },
   { key: 'willow', label: '柳', chars: '柳', words: ['丝绦', '垂丝', '絮'], note: '垂柳' },
   { key: 'bamboo', label: '竹', chars: '竹篁', note: '修竹' },
   { key: 'maple', label: '枫', chars: '枫', words: ['霜叶', '红叶'], note: '枫红' },
-  { key: 'tree', label: '树', chars: '树林木藤枝', note: '点叶树' },
-  { key: 'flower', label: '花', chars: '花梅桃杏李菊兰', words: ['疏影', '暗香'], note: '花枝' },
+  { key: 'tree', label: '树', chars: '树林木藤枝桐梧桑槐榆', note: '点叶树' },
+  { key: 'flower', label: '花', chars: '花梅桃杏李菊兰桂棠薇', words: ['疏影', '暗香'], note: '花枝' },
   { key: 'lotus', label: '荷', chars: '荷莲藕', note: '接天莲叶' },
   { key: 'pavilion', label: '亭', chars: '亭台楼阁寺塔殿', note: '亭台' },
-  { key: 'house', label: '家', chars: '家村舍庐屋', words: ['故乡', '故园', '家乡', '火炉', '柴门'], note: '人家' },
-  { key: 'person', label: '人', chars: '人客翁君我吾僧樵叟', note: '点景人物' },
+  { key: 'house', label: '家', chars: '家村舍庐屋墟巷扉篱', words: ['故乡', '故园', '家乡', '火炉', '柴门', '茅檐', '茅店'], note: '人家' },
+  { key: 'person', label: '人', chars: '人客翁君我吾僧樵叟童娃郎', note: '点景人物' },
   { key: 'desert', label: '漠', chars: '漠沙', words: ['塞外', '边塞', '出塞', '塞上', '玉门', '阳关'], note: '大漠' },
   { key: 'horse', label: '马', chars: '马骑', note: '古道瘦马' },
   { key: 'firefly', label: '萤', chars: '萤', note: '流萤' },
@@ -56,8 +56,9 @@ const MOOD_WORDS = {
 
 // 字面上含有意象、其实不是的词，识别前先抹去：
 // 「二月花」的月是月份，「几日」「今日」的日是日子，「灯花」「稻花」不是花，
-// 「梅子黄时」「黄梅时节」是初夏的梅雨而非梅花，「荷尽」是荷已凋尽，「擎雨盖」是比喻，「岁晚」是年末而非黄昏
-const FALSE_FRIENDS = /[一二三四五六七八九十正腊冬]月|[几何今明昨终他近旧每一]日|日日|灯花|稻花|雨盖|岁晚|梅子|黄梅|荷尽/g;
+// 「梅子黄时」「黄梅时节」是初夏的梅雨而非梅花，「荷尽」是荷已凋尽，「擎雨盖」是比喻，「岁晚」是年末而非黄昏，
+// 「卷起千堆雪」是浪、「沙似雪」是沙，都不下雪
+const FALSE_FRIENDS = /[一二三四五六七八九十正腊冬]月|[几何今明昨终他近旧每一]日|日日|灯花|稻花|雨盖|岁晚|梅子|黄梅|荷尽|千堆雪|沙[似如]雪/g;
 
 const count = (text, words) => words.reduce((n, w) => n + (text.split(w).length - 1), 0);
 
@@ -83,8 +84,8 @@ export function parsePoem(raw) {
   tags.falling = /落|飞|飘|谢/.test(text);
   if (tags.boat || tags.bridge || tags.waterfall || tags.lotus) tags.water = true;
   tags.plum = /梅|疏影|暗香/.test(scan);
-  // 「荷花」「莲花」的花是荷，不再另画一枝花
-  if (tags.lotus && tags.flower && !/[梅桃杏李菊兰]|疏影|暗香/.test(text) && !/花/.test(text.replace(/[荷莲]花/g, ''))) tags.flower = false;
+  // 「荷花」「莲花」「藕花」的花是荷，不再另画一枝花
+  if (tags.lotus && tags.flower && !/[梅桃杏李菊兰]|疏影|暗香/.test(text) && !/花/.test(text.replace(/[荷莲藕]花/g, ''))) tags.flower = false;
   if (tags.willow && !/林|树木/.test(text)) tags.tree = false;
 
   // 天时
@@ -100,7 +101,7 @@ export function parsePoem(raw) {
   for (const [s, words] of Object.entries(SEASON_WORDS)) {
     // 直接写出的"春夏秋冬"比间接的物候更可信
     // 季节词表里有「黄梅」「梅子」，所以在原文上数，只去掉会误导的词
-    const st = text.replace(/千秋|春秋|秋千|荷尽/g, '□');
+    const st = text.replace(/千秋|春秋|秋千|荷尽|千堆雪|沙[似如]雪/g, '□');
     const n = count(st, words) + count(st, [words[0]]) * 2;
     if (n > best) {
       best = n;

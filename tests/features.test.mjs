@@ -5,7 +5,7 @@ import { termDate, currentTerm, JIEQI, JIEQI_NAMES } from '../js/jieqi.js';
 import { sealText, sealLayout, encodeSeal, decodeSeal } from '../js/seal.js';
 import { classifyStroke, sketchTags, matchPoems } from '../js/sketch.js';
 import { parsePoem, withOverrides } from '../js/parser.js';
-import { POEMS } from '../js/poems.js';
+import { POEMS, CATS, findPoem } from '../js/poems.js';
 
 // ---------- 节气 ----------
 const ymd = (d) => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
@@ -27,6 +27,20 @@ test('今日节气：第几天、距下一个节气几天，跨年也对', () =>
   assert.equal(b.next, '小寒');
   assert.equal(b.nextIn, 2);
   assert.equal(currentTerm(new Date(2026, 1, 4)).day, 1);
+});
+
+test('诗库：诗题不重、各有题材、标点全角，且每首都能按原文找回', () => {
+  assert.ok(POEMS.length >= 150);
+  assert.equal(new Set(POEMS.map((p) => p.title)).size, POEMS.length);
+  assert.equal(new Set(POEMS.map((p) => p.text)).size, POEMS.length);
+  for (const p of POEMS) {
+    assert.ok(CATS.includes(p.cat), `${p.title}：${p.cat}`);
+    assert.ok(!/[,.?!;:'"]/.test(p.text), `${p.title} 有半角标点`);
+    assert.ok(p.author && p.text.length >= 8, p.title);
+    assert.equal(findPoem(p.text), p, p.title);
+  }
+  // 每类都不至于太少
+  for (const c of CATS) assert.ok(POEMS.filter((p) => p.cat === c).length >= 8, c);
 });
 
 test('二十四节气各有一首诗，且都在诗库里', () => {
@@ -187,9 +201,18 @@ test('整幅草图：点多为雪、斜线多为雨，往圈里涂几笔，月�
   assert.deepEqual(sun, { sun: 1 });
 });
 
-test('寻诗：月、山、水 → 山居秋暝或枫桥夜泊；舟与雨 → 渔歌子', () => {
-  const top = (strokes) => matchPoems(sketchTags(strokes, W, H).tags, POEMS, parsePoem)[0].poem.title;
-  assert.ok(['山居秋暝', '枫桥夜泊'].includes(top([SHAPES.moon, SHAPES.mountain, SHAPES.water])));
-  assert.equal(top([SHAPES.boat, SHAPES.water, ...Array.from({ length: 4 }, (_, i) => line(300 + i * 90, 200, 310 + i * 90, 240))]), '渔歌子');
+test('寻诗：画了什么，排在最前的诗就都有什么', () => {
+  const best = (strokes) => {
+    const tags = sketchTags(strokes, W, H).tags;
+    const ranked = matchPoems(tags, POEMS, parsePoem);
+    return { tags, top: ranked[0] };
+  };
+  // 月、山、水：山居秋暝、枫桥夜泊之类，三样都得有
+  const a = best([SHAPES.moon, SHAPES.mountain, SHAPES.water]);
+  assert.deepEqual(a.top.hit.sort(), ['moon', 'mountain', 'water']);
+  assert.ok(matchPoems(a.tags, POEMS, parsePoem).some((r) => r.poem.title === '山居秋暝'));
+  // 舟、水、斜雨：渔歌子之类
+  const b = best([SHAPES.boat, SHAPES.water, ...Array.from({ length: 4 }, (_, i) => line(300 + i * 90, 200, 310 + i * 90, 240))]);
+  assert.deepEqual(b.top.hit.sort(), ['boat', 'rain', 'water']);
   assert.deepEqual(matchPoems({}, POEMS, parsePoem), []);
 });

@@ -2,7 +2,7 @@ import { parsePoem, withOverrides, encodeState, decodeState, scrollSegments, spl
 import { Scene, FONT } from './painter.js';
 import { Stage, SCROLL_STEP, seamMask } from './stage.js';
 import { Ambience } from './sound.js';
-import { POEMS, findPoem } from './poems.js';
+import { POEMS, CATS, findPoem } from './poems.js';
 import { LEXICON } from './lexicon.js';
 import { currentTerm, JIEQI } from './jieqi.js';
 import { Breath } from './breath.js';
@@ -262,15 +262,39 @@ function toggleCycle() {
 }
 
 // ---------- 诗库 ----------
+// 题材：全部、八类，再加一类「节气」（二十四节气各配的那首）
+let libCat = '';
+const inCat = (p, cat) => !cat || (cat === '节气' ? Boolean(termOf[p.title]) : p.cat === cat);
+function buildCats() {
+  const nav = $('#libCats');
+  nav.replaceChildren();
+  for (const cat of ['', ...CATS, '节气']) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = cat || '全部';
+    const n = document.createElement('small');
+    n.textContent = POEMS.filter((p) => inCat(p, cat)).length;
+    b.append(n);
+    b.setAttribute('aria-pressed', String(cat === libCat));
+    b.addEventListener('click', () => {
+      libCat = cat;
+      buildCats();
+      buildLibrary($('#libSearch').value);
+      $('#libList').scrollTop = 0;
+    });
+    nav.append(b);
+  }
+}
+
 function buildLibrary(filter = '') {
   const list = $('#libList');
   list.replaceChildren();
   const q = filter.trim();
-  const hits = POEMS.filter((p) => !q || p.text.includes(q) || p.title.includes(q) || p.author.includes(q) || termOf[p.title]?.includes(q));
+  const hits = POEMS.filter((p) => inCat(p, libCat) && (!q || p.text.includes(q) || p.title.includes(q) || p.author.includes(q) || p.cat === q || termOf[p.title]?.includes(q)));
   if (!hits.length) {
     const li = document.createElement('li');
     li.className = 'empty';
-    li.textContent = '诗库里没有找到。也可以直接把它写进输入框作画。';
+    li.textContent = libCat && q ? `「${libCat}」里没有找到，换到「全部」看看？也可以直接把它写进输入框作画。` : '诗库里没有找到。也可以直接把它写进输入框作画。';
     list.append(li);
     return;
   }
@@ -314,8 +338,11 @@ function markLibrary() {
 
 function openLibrary() {
   library.hidden = false;
+  buildCats();
   buildLibrary($('#libSearch').value);
-  $('#libSearch').focus({ preventScroll: true });
+  // 打开时，正在画的那首滚到眼前
+  library.querySelector('li button[aria-current="true"]')?.scrollIntoView({ block: 'center' });
+  if (!matchMedia('(pointer: coarse)').matches) $('#libSearch').focus({ preventScroll: true });
 }
 function closeLibrary() {
   library.hidden = true;
