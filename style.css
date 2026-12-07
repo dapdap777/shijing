@@ -217,8 +217,8 @@ button[aria-pressed="true"] { border-color: rgba(178, 42, 32, 0.5); background: 
 .chip.meta b { background: var(--cinnabar); }
 @keyframes chip-in { from { opacity: 0; transform: translateY(6px); } }
 
-.actions { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 5px; }
-.actions button { padding: 7px 0; white-space: nowrap; font-size: 13.5px; }
+.actions { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 5px; }
+.actions button { padding: 7px 0; white-space: nowrap; font-size: 13px; }
 /* 钤印键的图标：一枚小小的朱文印 */
 .ico-seal {
   display: inline-grid;
@@ -652,3 +652,19 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 @media (max-width: 560px) {
   body:has(.scrollbar:not([hidden])) .jieqi { display: none; }
 }
+
+/* ---------- 题跋 ---------- */
+.colocard { width: min(340px, calc(100vw - 24px)); padding: 14px 16px 16px; }
+.colohead { margin: 0 0 8px; font-family: var(--brush); font-size: 20px; letter-spacing: 0.3em; }
+.colohead .count { margin-left: 8px; font-family: inherit; font-size: 12px; letter-spacing: 0.05em; color: var(--cinnabar); }
+#coloText {
+  display: block; width: 100%; box-sizing: border-box; resize: none; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px;
+  background: rgba(255, 255, 255, 0.6); font-family: var(--brush); font-size: 19px; line-height: 1.45; color: var(--ink); outline: none;
+}
+#coloText:focus, #coloName:focus { border-color: rgba(178, 42, 32, 0.45); }
+.colorow { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+#coloName { width: 7.5em; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: rgba(255, 255, 255, 0.6); font-size: 14px; outline: none; }
+#coloSeal { width: 30px; height: 30px; }
+.colosign { flex: 1; min-width: 0; font-family: var(--brush); font-size: 15px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.colotip { margin: 10px 0; font-size: 12px; color: var(--ink-soft); letter-spacing: 0.05em; line-height: 1.5; }
+.colocard .sealops button[disabled] { opacity: 0.45; cursor: default; }

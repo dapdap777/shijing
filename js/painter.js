@@ -1,5 +1,6 @@
 // 场景：把解析出的意象排布成一幅会呼吸的水墨画。
 import { mulberry32, clamp, easeOut } from './rng.js';
+import { placeColophons, signature } from './colophon.js';
 import {
   rgba, makeRidge, paintMountain, drawPine, drawLeafTree, drawBamboo, drawBlossomBranch,
   drawPavilion, drawCottage, drawBridge, drawFigure, drawSeal, brushStroke, drawHorse, drawLotus,
@@ -33,7 +34,7 @@ export function pickDpr(W, H, budget = 4.2e6) {
 export class Scene {
   constructor(parsed, meta = {}, opts = {}) {
     const {
-      width, height, dpr, instant = false, seal = true, vignette = true, horizon = null, watermark = false, inset = 0, stamps = [],
+      width, height, dpr, instant = false, seal = true, vignette = true, horizon = null, watermark = false, inset = 0, stamps = [], colophons = [],
     } = opts;
     this.parsed = parsed;
     this.meta = meta;
@@ -59,6 +60,8 @@ export class Scene {
     this.lastT = null;
     // 钤印：读者自己盖上的印，坐标为画幅比例；已有的直接呈现，新盖的有一下按压
     this.stamps = stamps.map((st) => ({ ...st, t0: -10 }));
+    // 题跋：链接里带来的，在画落成后一则则写上；即时呈现（导出、改尺寸）则直接显出
+    this.colophons = colophons.map((c, i) => ({ ...c, t0: instant ? -10 : 3.4 + i * 1.4 }));
     this.build();
     this.buildInteractive();
   }
@@ -346,6 +349,7 @@ export class Scene {
 
     // ---- 题字与印 ----
     this.buildInscription();
+    this.buildColophons();
 
     if (this.opts.watermark) this.buildWatermark();
 
@@ -1013,7 +1017,7 @@ export class Scene {
     const blockW = (lines.length + (meta.author ? 0.7 : 0)) * gap;
     const right = side > 0 ? W - margin : margin + blockW;
     // 左上角有品牌标识与节气签；长卷里任何一段都可能滑到左上角，也一并避开
-    const top = side > 0 && !this.opts.inset ? Math.max(28, H * 0.07) : Math.max(118, H * 0.14);
+    const top = side > 0 && !this.opts.inset ? Math.max(64, H * 0.07) : Math.max(118, H * 0.14); // 右上角让出「◐」
     L.fillStyle = rgba(ink, 0.86);
     L.font = `${size}px ${FONT}`;
     L.textAlign = 'center';
@@ -1037,6 +1041,8 @@ export class Scene {
       lastBottom = Math.max(lastBottom, y0 + label.length * s2 * 1.12);
       x -= gap * 0.7;
     }
+    // 诗题占去的一段，题跋要避开
+    this.poemBox = { left: right - blockW - size * 0.3, right: right + size * 0.1, size };
     const seal = Math.max(22, size * 0.9);
     if (this.opts.seal) drawSeal(L, x + gap - seal / 2 - (meta.author ? -gap * 0.15 : 0) - seal * 0.1, Math.min(lastBottom + size * 0.4, H * 0.82), seal, '诗境', FONT);
   }
@@ -1163,6 +1169,8 @@ export class Scene {
 
   // 落笔动画结束后，把相邻的静态层压成一张，释放其余离屏画布的显存
   mergeStatic() {
+    // 压层之后就分不出纸与墨了：先把墨色量好，日后题跋要用
+    if (!this.inkMap && !this.opts.inset) this.inkAt(0, 0, 1, 1);
     const out = [];
     let run = null;
     for (const it of this.items) {
@@ -1196,6 +1204,123 @@ export class Scene {
     L.textAlign = 'left';
     L.textBaseline = 'bottom';
     L.fillText('诗境 · dapdap777.github.io/shijing', size * 1.6, H - size * 1.4);
+  }
+
+  // ---------- 题跋 ----------
+  layoutColophons() {
+    const { W, H } = this;
+    if (!this.colophons.length) {
+      this.colo = null;
+      return;
+    }
+    const side = this.layout?.textSide || 1;
+    const box = this.poemBox || { left: W / 2, right: W / 2, size: 30 };
+    const gap = box.size * 0.9;
+    const margin = Math.max(24, W * 0.04);
+    // 诗题对面的一段留白；整组可贴画边、居中或挨着诗题
+    const [x0, x1] = side > 0 ? [margin, box.left - gap] : [box.right + gap, W - margin];
+    const base = Math.max(76, H * 0.1);
+    const tops = [base, base + H * 0.07, Math.max(118, H * 0.15)];
+    const maxSize = Math.max(14, Math.min(26, box.size * 0.62));
+    const candidates = [];
+    for (const top of tops) {
+      for (const anchor of side > 0 ? ['left', 'center', 'right'] : ['right', 'center', 'left']) {
+        candidates.push({ x0, x1, anchor, top, bottom: top + Math.max(160, H * 0.42), maxSize });
+      }
+    }
+    this.colo = placeColophons(this.colophons, candidates, (x, y, w, h) => this.inkAt(x, y, w, h));
+  }
+
+  // 画面上一块地方有多少墨（0–1）：把已画好的静态层缩成小图量一量；左上角品牌、右上角按钮也算「有墨」
+  inkAt(x, y, w, h) {
+    if (!this.inkMap) {
+      const k = 8;
+      const cw = Math.max(1, Math.ceil(this.W / k));
+      const ch = Math.max(1, Math.ceil(this.H / k));
+      const shot = (filter) => {
+        const c = document.createElement('canvas');
+        c.width = cw;
+        c.height = ch;
+        const g = c.getContext('2d', { willReadFrequently: true });
+        for (const it of this.items) if (it.canvas && filter(it)) g.drawImage(it.canvas, 0, 0, cw, ch);
+        return g.getImageData(0, 0, cw, ch).data;
+      };
+      const all = shot(() => true);
+      const paper = shot((it) => it.z === 0);
+      const lum = (d, i) => d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11;
+      const dark = new Float32Array(cw * ch);
+      for (let i = 0; i < cw * ch; i++) {
+        const p = lum(paper, i * 4) || 235;
+        dark[i] = Math.max(0, Math.min(1, (p - lum(all, i * 4)) / (p * 0.75)));
+      }
+      this.inkMap = { k, cw, ch, dark };
+    }
+    const { k, cw, ch, dark } = this.inkMap;
+    const busy = [{ x: 0, y: 0, w: Math.min(this.W * 0.62, 300), h: 112 }, { x: this.W - 72, y: 0, w: 72, h: 72 }];
+    if (busy.some((r) => x < r.x + r.w && x + w > r.x && y < r.y + r.h && y + h > r.y)) return 1;
+    if (x < 0 || y < 0 || x + w > this.W || y + h > this.H) return 1;
+    let sum = 0;
+    let n = 0;
+    for (let gy = Math.floor(y / k); gy <= Math.min(ch - 1, Math.floor((y + h) / k)); gy++) {
+      for (let gx = Math.floor(x / k); gx <= Math.min(cw - 1, Math.floor((x + w) / k)); gx++) {
+        sum += dark[gy * cw + gx];
+        n++;
+      }
+    }
+    return n ? sum / n : 0;
+  }
+
+  buildColophons() {
+    this.layoutColophons();
+    // 逐字写上：一字约 0.1 秒，写完落款，再钤名章
+    const STEP = 0.1;
+    this.dynamic(82, 0, (ctx, t) => {
+      if (!this.colo?.blocks.length) return;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      for (const b of this.colo.blocks) {
+        const age = t - b.c.t0;
+        if (age < 0) continue;
+        let k = 0;
+        const write = (ch, x, y, alpha) => {
+          const a = clamp((age - k++ * STEP) / 0.35, 0, 1);
+          if (a <= 0) return;
+          ctx.globalAlpha = a * alpha;
+          ctx.fillText(ch, x, y);
+        };
+        ctx.fillStyle = rgba(this.ink, 1);
+        ctx.font = `${b.size}px ${FONT}`;
+        for (const col of b.columns) col.chars.forEach((ch, i) => write(ch, col.x, col.y + i * b.size * 1.12, 0.8));
+        const sg = b.sign;
+        ctx.font = `${sg.size}px ${FONT}`;
+        sg.chars.forEach((ch, i) => write(ch, sg.x, sg.y + i * sg.size * 1.12, 0.6));
+        ctx.globalAlpha = 1;
+        // 名章：落款写完，按一下
+        const img = b.c.sealImg;
+        const sa = age - k * STEP - 0.15;
+        if (img && sa > 0) {
+          const press = Math.min(1, sa / 0.18);
+          const z = b.seal.size * (1 + (1 - press) * 0.25);
+          ctx.globalCompositeOperation = 'multiply';
+          ctx.globalAlpha = 0.9 * press;
+          ctx.drawImage(img, b.seal.x - z / 2, b.seal.y - z / 2, z, z);
+          ctx.globalCompositeOperation = 'source-over';
+          ctx.globalAlpha = 1;
+        }
+      }
+    }, 0.01);
+  }
+
+  // 题上一则（新写的从此刻起逐字显出）；返回写完所需的秒数
+  addColophon(c) {
+    this.colophons.push({ ...c, t0: this.now() });
+    this.layoutColophons();
+    return ([...c.text].length + signature(c).length) * 0.1 + 0.4;
+  }
+
+  removeColophon() {
+    this.colophons.pop();
+    this.layoutColophons();
   }
 
   stampSize() {

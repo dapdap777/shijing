@@ -161,6 +161,28 @@ if (!only || 'interact'.includes(only)) {
     if (!/\|测试,朱文方,\w{8}$/.test(sealHash)) errors.push('seal not in hash: ' + sealHash);
     await page.keyboard.press('Escape');
 
+    // 题跋：题一句、落款，链接里带上；画上应当多出墨迹；新开链接要还原
+    await wake();
+    const inkOf = () => page.evaluate(() => {
+      const c = document.querySelector('#scroll');
+      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      let n = 0;
+      for (let i = 0; i < d.length; i += 4 * 7) if (d[i] < 90) n++;
+      return n;
+    });
+    const ink0 = await inkOf();
+    await page.click('#colophonBtn');
+    await page.fill('#coloText', '烟雨一蓑，自在');
+    await page.fill('#coloName', '测试');
+    await page.click('#coloDone');
+    await page.waitForTimeout(3500);
+    const coloHash = decodeURIComponent(await page.evaluate(() => location.hash));
+    if (!/\^烟雨一蓑，自在,测试,[\p{Script=Han}]{4}$/u.test(coloHash)) errors.push('colophon not in hash: ' + coloHash);
+    if (!((await inkOf()) > ink0)) errors.push('colophon left no ink');
+    await page.reload();
+    await page.waitForTimeout(1500);
+    if (!decodeURIComponent(await page.evaluate(() => location.hash)).includes('^烟雨一蓑')) errors.push('colophon lost on reload');
+
     // 以画寻诗：画月、山、水，应当寻到一首诗
     await wake();
     await page.click('#sketchBtn');

@@ -64,6 +64,7 @@
       <button type="button" id="blow" title="吹一口气：对着麦克风吹，或按住此键 / 空格" aria-pressed="false"><span aria-hidden="true">🌬</span> 吹气</button>
       <button type="button" id="sound" title="声景（S）" aria-pressed="false"><span aria-hidden="true">🔇</span> 声景</button>
       <button type="button" id="sealBtn" title="刻一方自己的印，盖在画上（P）" aria-pressed="false"><span class="ico-seal" aria-hidden="true">印</span> 钤印</button>
+      <button type="button" id="colophonBtn" title="题跋：在画上题一句，落款钤印，随链接传阅（B）" aria-pressed="false"><span aria-hidden="true">🖌</span> 题跋</button>
       <button type="button" id="save" title="存画与录制"><span aria-hidden="true">🖼</span> 存画</button>
       <button type="button" id="share" title="复制分享链接"><span aria-hidden="true">🔗</span> 分享</button>
     </nav>
@@ -120,6 +121,22 @@
     </div>
   </div>
   <canvas class="sealghost" id="sealGhost" hidden aria-hidden="true"></canvas>
+
+  <div class="popover colocard" id="coloCard" hidden role="dialog" aria-label="题跋">
+    <p class="colohead">题跋<span class="count" id="coloCount"></span></p>
+    <textarea id="coloText" maxlength="24" rows="2" spellcheck="false" placeholder="在画上题一句，如：此景只应梦中见" aria-label="题跋（最多二十四字）"></textarea>
+    <div class="colorow">
+      <input id="coloName" type="text" maxlength="6" spellcheck="false" placeholder="落款（选填）" aria-label="落款的名字" />
+      <canvas id="coloSeal" width="120" height="120" aria-label="名章"></canvas>
+      <span class="colosign" id="coloSign"></span>
+    </div>
+    <p class="colotip">题好后分享链接，朋友打开能看到，也能接着题，最多四则</p>
+    <div class="sealops">
+      <button type="button" id="coloUndo">撤去末则</button>
+      <button type="button" id="coloCancel">不题了</button>
+      <button type="button" id="coloDone" class="primary" disabled>题上</button>
+    </div>
+  </div>
 
   <div class="popover lexcard" id="lexCard" hidden role="dialog" aria-label="意象词典">
     <div class="head"><span class="glyph"></span><span class="name"></span></div>

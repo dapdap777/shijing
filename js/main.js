@@ -9,6 +9,7 @@ import { Breath } from './breath.js';
 import { SketchPad } from './sketchpad.js';
 import { matchPoems, SKETCH_LABELS } from './sketch.js';
 import { carveSeal, sealText, encodeSeal, decodeSeal, SEAL_FONT } from './seal.js';
+import { colophonDate, cleanColophon, cleanName, splitColophons, joinColophons, signature, nameSealText, MAX_COLOPHONS } from './colophon.js';
 
 const $ = (s) => document.querySelector(s);
 const canvas = $('#scroll');
@@ -31,7 +32,7 @@ const ambience = new Ambience();
 const stage = new Stage(canvas);
 let base = null; // 诗句本身解析出的结果（未经变奏）
 // 当前状态：诗句 + 变奏（时辰 / 时令 / 构图序号）+ 是否长卷
-const state = { text: '', time: null, season: null, variant: 0, scroll: false, stamps: [] };
+const state = { text: '', time: null, season: null, variant: 0, scroll: false, stamps: [], colophons: [] };
 const horizonOf = (parsed) => (parsed.tags.desert ? 0.66 : 0.58);
 
 function notify(msg, ms = 2400) {
@@ -148,8 +149,9 @@ async function render({ push = true, instant = false, transition = !instant } = 
   const token = ++renderToken;
   const meta = findPoem(state.text) || {};
   await Promise.all([
-    ensureGlyphs(state.text + (meta.title || '') + (meta.author || '') + '诗境・'),
+    ensureGlyphs(state.text + (meta.title || '') + (meta.author || '') + '诗境・' + state.colophons.map((c) => c.text + signature(c)).join('')),
     state.stamps.length ? ensureSealFont() : null,
+    ...state.colophons.map((c) => ensureSealFont(nameSealText(c.name))),
   ]);
   if (token !== renderToken) return; // 期间又换了诗，放弃这一幅
   base = parsePoem(state.text);
@@ -167,7 +169,7 @@ async function render({ push = true, instant = false, transition = !instant } = 
       { transition, progress },
     );
   } else {
-    stage.show((W, H, dpr) => new Scene(parsed, meta, { width: W, height: H, dpr, instant, stamps: stampsForScene() }), { transition });
+    stage.show((W, H, dpr) => new Scene(parsed, meta, { width: W, height: H, dpr, instant, stamps: stampsForScene(), colophons: colophonsForScene() }), { transition });
   }
   renderChips(parsed);
   syncControls(parsed);
@@ -182,18 +184,20 @@ async function render({ push = true, instant = false, transition = !instant } = 
 function writeHash() {
   history.replaceState(null, '', '#' + encodeURIComponent(stateKey()));
 }
-// 链接：诗句~变奏|印文,朱方,盖印位置
+// 链接：诗句~变奏|印文,朱方,盖印位置^题跋,落款,时日^……
 function stateKey() {
   const seal = state.stamps.length ? encodeSeal({ ...sealSpec(), stamps: state.stamps }) : '';
-  return encodeState(state.text, state) + (seal ? '|' + seal : '');
+  return joinColophons(encodeState(state.text, state) + (seal ? '|' + seal : ''), state.colophons);
 }
 
 function paint(text, opts = {}) {
   text = (text || '').trim();
   if (!text) return;
   // 换一首诗就是换一张纸：印也随之撤去（同一首重新落笔则保留）
-  const stamps = text === state.text ? state.stamps : [];
-  Object.assign(state, { text, time: null, season: null, variant: 0, scroll: state.scroll, stamps }, opts.state || {});
+  const same = text === state.text;
+  const stamps = same ? state.stamps : [];
+  const colophons = same ? state.colophons : [];
+  Object.assign(state, { text, time: null, season: null, variant: 0, scroll: state.scroll, stamps, colophons }, opts.state || {});
   render(opts);
 }
 
@@ -420,10 +424,10 @@ function sealImage() {
 const stampsForScene = () => state.stamps.map((st) => ({ ...st, img: sealImage() }));
 
 // 印文用宋体，按字加载：刻之前先取齐字形，否则刻进去的是回落字体
-function ensureSealFont() {
-  if (!document.fonts?.load) return Promise.resolve();
+function ensureSealFont(text = sealSpec().text) {
+  if (!document.fonts?.load || !text) return Promise.resolve();
   return Promise.race([
-    document.fonts.load(`600 100px ${SEAL_FONT}`, sealSpec().text).then(() => (sealImg = null)).catch(() => {}),
+    document.fonts.load(`600 100px ${SEAL_FONT}`, text).then(() => (sealImg = null)).catch(() => {}),
     new Promise((r) => setTimeout(r, 1200)),
   ]);
 }
@@ -461,6 +465,7 @@ function updateSealCount() {
 
 function openSeal() {
   if (state.scroll) return notify('长卷上暂不能钤印，切回单幅再盖吧');
+  closeColophon();
   sealMode = true;
   sealBtn.setAttribute('aria-pressed', 'true');
   sealName.value = sealPrefs.name;
@@ -531,6 +536,112 @@ function moveGhost(e) {
   sealGhost.style.transform = `translate(${e.clientX - size / 2}px, ${e.clientY - size / 2}px)`;
 }
 
+// ---------- 题跋：在画上题一句，落款、钤名章，随链接传阅 ----------
+const coloCard = $('#coloCard');
+const coloBtn = $('#colophonBtn');
+const coloText = $('#coloText');
+const coloName = $('#coloName');
+const nameSeals = new Map();
+// 名章：白文方印，按名字刻一次
+function nameSeal(name) {
+  const text = nameSealText(name);
+  if (!text) return null;
+  if (!nameSeals.has(text)) nameSeals.set(text, carveSeal(text, { style: 'bai', shape: 'square', size: 160 }));
+  return nameSeals.get(text);
+}
+const colophonsForScene = () => (state.scroll ? [] : state.colophons.map((c) => ({ ...c, sealImg: nameSeal(c.name) })));
+
+function coloPreview() {
+  const name = cleanName(coloName.value);
+  const c = { date: colophonDate(), name };
+  $('#coloSign').textContent = signature(c);
+  const pv = $('#coloSeal').getContext('2d');
+  pv.clearRect(0, 0, 120, 120);
+  const img = nameSeal(name);
+  if (img) pv.drawImage(img, 0, 0, 120, 120);
+  $('#coloSeal').style.visibility = img ? 'visible' : 'hidden';
+  $('#coloDone').disabled = !cleanColophon(coloText.value);
+  $('#coloUndo').hidden = !state.colophons.length;
+  const n = state.colophons.length;
+  $('#coloCount').textContent = n ? `已有 ${n} 则` : '';
+}
+
+function openColophon() {
+  if (state.scroll) return notify('长卷上暂不能题跋，切回单幅再题吧');
+  if (state.colophons.length >= MAX_COLOPHONS) {
+    notify('画上已题满四则 · 留些白吧');
+    return;
+  }
+  closeSeal();
+  hideLexicon();
+  coloBtn.setAttribute('aria-pressed', 'true');
+  try {
+    coloName.value = localStorage.getItem('shijing.name') || '';
+  } catch {}
+  coloText.value = '';
+  coloCard.hidden = false;
+  const b = coloBtn.getBoundingClientRect();
+  const w = coloCard.offsetWidth;
+  coloCard.style.left = `${Math.max(12, Math.min(innerWidth - w - 12, b.left + b.width / 2 - w / 2))}px`;
+  coloCard.style.bottom = `${innerHeight - $('#panel').getBoundingClientRect().top + 10}px`;
+  coloPreview();
+  // 名字的字形先取来，名章才刻得像
+  ensureSealFont(nameSealText(coloName.value)).then(() => {
+    nameSeals.clear();
+    coloPreview();
+  });
+  coloText.focus();
+}
+function closeColophon() {
+  coloCard.hidden = true;
+  coloBtn.setAttribute('aria-pressed', 'false');
+}
+
+async function addColophon() {
+  const text = cleanColophon(coloText.value);
+  if (!text || !stage.scene) return;
+  const name = cleanName(coloName.value);
+  try {
+    localStorage.setItem('shijing.name', name);
+  } catch {}
+  const c = { text, name, date: colophonDate() };
+  closeColophon();
+  await Promise.all([ensureGlyphs(text + signature(c)), ensureSealFont(nameSealText(name))]);
+  nameSeals.delete(nameSealText(name));
+  state.colophons.push(c);
+  writeHash();
+  const dur = stage.scene.addColophon({ ...c, sealImg: nameSeal(name) });
+  ambience.touch();
+  if (name) setTimeout(() => ambience.touch('seal'), dur * 1000);
+  const left = MAX_COLOPHONS - state.colophons.length;
+  setTimeout(() => notify(left ? '题上了 · 把链接分享出去，请朋友接着题' : '四则题满 · 这幅画可以收藏了', 3600), dur * 1000 + 300);
+}
+
+coloBtn.addEventListener('click', () => (coloCard.hidden ? openColophon() : closeColophon()));
+$('#coloCancel').addEventListener('click', closeColophon);
+$('#coloDone').addEventListener('click', addColophon);
+coloText.addEventListener('input', coloPreview);
+coloName.addEventListener('input', () => {
+  coloPreview();
+  ensureSealFont(nameSealText(coloName.value)).then(() => {
+    nameSeals.delete(nameSealText(coloName.value));
+    coloPreview();
+  });
+});
+// 回车即题上（输入法选字时的回车不算）
+coloText.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+    e.preventDefault();
+    if (!$('#coloDone').disabled) addColophon();
+  }
+});
+$('#coloUndo').addEventListener('click', () => {
+  state.colophons.pop();
+  stage.scene?.removeColophon();
+  writeHash();
+  coloPreview();
+});
+
 // ---------- 以画寻诗 ----------
 const NAMES = { ...SKETCH_LABELS, snow: '雪', rain: '雨', star: '星' };
 const sketchFind = $('#sketchFind');
@@ -596,7 +707,7 @@ async function exportImage(kind) {
     notify('正在落笔…', 8000);
     await breathe();
     const [w, h] = kind === 'wall' ? [1080, 1920] : [2560, 1440];
-    const sc = new Scene(withOverrides(parsePoem(state.text), state), meta, { width: w, height: h, dpr: 1, instant: true, watermark: true, stamps: stampsForScene() });
+    const sc = new Scene(withOverrides(parsePoem(state.text), state), meta, { width: w, height: h, dpr: 1, instant: true, watermark: true, stamps: stampsForScene(), colophons: colophonsForScene() });
     blob = await toBlob(sc.draw());
     sc.destroy();
     suffix = kind === 'wall' ? '-壁纸' : '-横幅';
@@ -797,11 +908,12 @@ document.addEventListener('keydown', (e) => {
     if (pad.open) return pad.hide();
     hideLexicon();
     if (sealMode) closeSeal();
+    closeColophon();
     $('#exportMenu').hidden = true;
     if (!library.hidden) closeLibrary();
     return;
   }
-  if (e.target instanceof HTMLInputElement || e.metaKey || e.ctrlKey || e.altKey || pad.open) return;
+  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.metaKey || e.ctrlKey || e.altKey || pad.open) return;
   const actions = {
     h: () => setUiHidden(),
     r: randomPoem,
@@ -812,6 +924,7 @@ document.addEventListener('keydown', (e) => {
     t: toggleCycle,
     p: () => (sealMode ? closeSeal() : openSeal()),
     d: openSketch,
+    b: () => (coloCard.hidden ? openColophon() : closeColophon()),
     ' ': () => {
       holdBlow = true;
     },
@@ -835,7 +948,7 @@ function wake() {
   document.body.classList.remove('idle');
   clearTimeout(idleTimer);
   idleTimer = setTimeout(() => {
-    if (document.activeElement?.tagName !== 'INPUT' && library.hidden) document.body.classList.add('idle');
+    if (!['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName) && library.hidden) document.body.classList.add('idle');
   }, 8000);
 }
 ['mousemove', 'mousedown', 'keydown', 'touchstart', 'wheel'].forEach((ev) => window.addEventListener(ev, wake, { passive: true }));
@@ -868,8 +981,9 @@ window.addEventListener('resize', () => {
 });
 
 function fromHash() {
-  let raw = decodeURIComponent(location.hash.slice(1));
-  if (!raw) return null;
+  const full = decodeURIComponent(location.hash.slice(1));
+  if (!full) return null;
+  let { main: raw, colophons } = splitColophons(full);
   let stamps = [];
   const bar = raw.lastIndexOf('|');
   if (bar >= 0) {
@@ -884,6 +998,7 @@ function fromHash() {
   }
   const s = decodeState(raw);
   s.opts.stamps = stamps;
+  s.opts.colophons = colophons;
   return s;
 }
 
@@ -918,8 +1033,16 @@ const fontReady = Promise.race([
 ]);
 fontReady.then(() => {
   const s = fromHash();
-  if (s) paint(s.text, { push: false, state: s.opts });
-  else if (termPoem) {
+  if (s) {
+    paint(s.text, { push: false, state: s.opts });
+    // 传阅到手的画：告诉读者已经过几人之手
+    const n = s.opts.colophons.length;
+    if (n) {
+      const who = [...new Set(s.opts.colophons.map((c) => c.name || '过客'))].join('、');
+      setTimeout(() => notify(`此画经 ${who} 题跋${n < MAX_COLOPHONS ? ' · 点「题跋」，你也写一句' : ''}`, 4200), 3400 + n * 1400);
+      return;
+    }
+  } else if (termPoem) {
     // 没带链接：画今天这个节气
     paint(termPoem.text, { push: false });
     setTimeout(() => notify(`今日${term.name} · ${term.hint} —— ${termPoem.author}《${termPoem.title}》`, 3600), 600);
