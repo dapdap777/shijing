@@ -102,6 +102,31 @@ html, body {
 }
 
 body.hide-ui .panel { opacity: 0; transform: translate(-50%, 24px); pointer-events: none; }
+/* 面板顶上的收起把手：一道向下的折角 */
+.panel .fold {
+  position: absolute; top: -17px; left: 50%; transform: translateX(-50%);
+  width: 64px; height: 17px; padding: 0; border: 1px solid var(--line); border-bottom: 0; border-radius: 12px 12px 0 0;
+  background: var(--glass); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); cursor: pointer;
+}
+.panel .fold::before {
+  content: ''; position: absolute; left: 50%; top: 4px; width: 8px; height: 8px; margin-left: -4px;
+  border-right: 1.6px solid var(--ink-soft); border-bottom: 1.6px solid var(--ink-soft); transform: rotate(45deg);
+}
+.panel .fold::after { content: ''; position: absolute; inset: -12px -10px -4px; } /* 手指好点 */
+.panel .fold:hover::before { border-color: var(--cinnabar); }
+/* 收起后底部留一枚小签，点它展开 */
+.unfold {
+  position: fixed; left: 50%; bottom: calc(var(--nav) + max(18px, env(safe-area-inset-bottom)) + var(--kb)); transform: translate(-50%, 12px);
+  z-index: 5; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 16px 0 14px;
+  border: 1px solid var(--line); border-radius: 17px; background: var(--glass);
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); color: var(--ink-soft);
+  font: 13px/1 inherit; letter-spacing: 0.2em; cursor: pointer;
+  opacity: 0; pointer-events: none; transition: opacity 0.5s, transform 0.5s, bottom 0.25s;
+}
+.unfold::before { content: ''; width: 7px; height: 7px; margin-top: 4px; border-left: 1.6px solid currentColor; border-top: 1.6px solid currentColor; transform: rotate(45deg); }
+.unfold:hover { color: var(--cinnabar); }
+body.hide-ui .unfold { opacity: 0.85; transform: translate(-50%, 0); pointer-events: auto; }
+body.hide-ui.idle .unfold { opacity: 0; pointer-events: none; }
 body.hide-ui .brand { opacity: 0; }
 /* 静赏：一段时间无操作后界面淡出，动一动鼠标即回来 */
 body.idle .panel { opacity: 0; transform: translate(-50%, 24px); pointer-events: none; }

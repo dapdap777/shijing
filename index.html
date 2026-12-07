@@ -41,6 +41,7 @@
   <button class="ghost corner" id="toggleUi" title="隐藏界面，静赏画面（H）" aria-label="隐藏界面">◐</button>
 
   <main class="panel" id="panel">
+    <button type="button" class="fold" id="panelFold" title="收起面板，静赏画面（H）" aria-label="收起面板"></button>
     <form id="form" autocomplete="off">
       <input id="poem" type="text" maxlength="80" spellcheck="false" enterkeyhint="go"
              placeholder="写一句诗，例如：孤舟蓑笠翁，独钓寒江雪" aria-label="诗句" />
@@ -67,6 +68,7 @@
       <button type="button" id="share" title="复制分享链接"><span aria-hidden="true">🔗</span> 分享</button>
     </nav>
   </main>
+  <button type="button" class="unfold" id="panelShow" title="展开面板（H）" aria-label="展开面板">展开</button>
 
   <div class="scrollbar" id="scrollbar" hidden title="点击跳转：右为卷首，左为卷尾">
     <span class="end">卷尾</span><div class="track"><i></i></div><span class="start">卷首</span>

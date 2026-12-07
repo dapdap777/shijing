@@ -780,7 +780,17 @@ $('#share').addEventListener('click', share);
 $('#openLib').addEventListener('click', () => (library.hidden ? openLibrary() : closeLibrary()));
 $('#closeLib').addEventListener('click', closeLibrary);
 $('#libSearch').addEventListener('input', (e) => buildLibrary(e.target.value));
-$('#toggleUi').addEventListener('click', () => document.body.classList.toggle('hide-ui'));
+// 收起 / 展开面板：右上角 ◐、面板顶上的折角、收起后底部的「展开」小签、H 键
+function setUiHidden(hide = !document.body.classList.contains('hide-ui')) {
+  document.body.classList.toggle('hide-ui', hide);
+  const label = hide ? '显示界面（H）' : '隐藏界面，静赏画面（H）';
+  $('#toggleUi').title = label;
+  $('#toggleUi').setAttribute('aria-label', hide ? '显示界面' : '隐藏界面');
+  if (hide && document.activeElement instanceof HTMLElement) document.activeElement.blur();
+}
+$('#toggleUi').addEventListener('click', () => setUiHidden());
+$('#panelFold').addEventListener('click', () => setUiHidden(true));
+$('#panelShow').addEventListener('click', () => setUiHidden(false));
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
@@ -793,7 +803,7 @@ document.addEventListener('keydown', (e) => {
   }
   if (e.target instanceof HTMLInputElement || e.metaKey || e.ctrlKey || e.altKey || pad.open) return;
   const actions = {
-    h: () => document.body.classList.toggle('hide-ui'),
+    h: () => setUiHidden(),
     r: randomPoem,
     s: toggleSound,
     v: reroll,
@@ -808,7 +818,7 @@ document.addEventListener('keydown', (e) => {
     arrowleft: () => stage.pan(stage.W * 0.4, { smooth: true }),
     arrowright: () => stage.pan(-stage.W * 0.4, { smooth: true }),
     '/': () => {
-      document.body.classList.remove('hide-ui');
+      setUiHidden(false);
       input.focus();
     },
   };
