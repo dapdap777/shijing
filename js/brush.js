@@ -84,7 +84,7 @@ export function makeRidge(rng, W, { baseY, height, peaks, spread = [0, 1], width
 
 // 画一层山：纸色填充遮挡后景 → 由浓到淡的墨色渐变 → 山脊勾线的晕染 → 皴擦与苔点。
 export function paintMountain(ctx, rng, ridge, opts) {
-  const { paperPattern, ink, alpha, bottomY, cun = 0, moss = 0, snowy = false, tint = null, edge = 1 } = opts;
+  const { paperPattern, ink, alpha, bottomY, cun = 0, moss = 0, snowy = false, tint = null, edge = 1, folds = 0, trees = 0, detail = rng } = opts;
   const { pts, minY, baseY } = ridge;
   const relief = (x) => clamp((baseY - ridge.at(x)) / 60);
 
@@ -116,6 +116,9 @@ export function paintMountain(ctx, rng, ridge, opts) {
     ctx.fillRect(0, minY, ctx.canvas.width, baseY - minY);
     ctx.restore();
   }
+
+  // 山中有山：内层的褶皱与背光面（先画，外轮廓的晕染压在上面）
+  if (folds) mountainFolds(ctx, detail, ridge, { paperPattern, ink, alpha, bottomY, folds, snowy });
 
   // 山脊晕染：沿轮廓向下多次描边，越往下越淡
   ctx.lineCap = 'round';
@@ -176,6 +179,171 @@ export function paintMountain(ctx, rng, ridge, opts) {
     ctx.beginPath();
     ctx.ellipse(x, y, 1 + rng() * 2.2, 0.8 + rng() * 1.4, rng() * Math.PI, 0, Math.PI * 2);
     ctx.fill();
+  }
+
+  // 山脊上的远树：几簇小树点景
+  if (trees) ridgeTrees(ctx, detail, ridge, { ink, alpha, count: trees, bare: snowy });
+}
+
+// 山体内部的层次：
+//  · 背光面：每座峰右侧（光从左来）罩一层淡墨，越近峰脊越浓
+//  · 褶皱：在山体里再起两三道低一些的山脊，下方先用纸色压淡，再沿它晕一道墨边——山中有山
+function mountainFolds(ctx, rng, ridge, { paperPattern, ink, alpha, bottomY, folds, snowy }) {
+  const { pts, baseY, centers } = ridge;
+  const W = pts[pts.length - 1][0];
+  ctx.save();
+  // 只画在山体之内
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0], bottomY);
+  for (const p of pts) ctx.lineTo(p[0], p[1]);
+  ctx.lineTo(W, bottomY);
+  ctx.closePath();
+  ctx.clip();
+
+  for (const c of centers) {
+    const top = ridge.at(c.x);
+    const hgt = baseY - top;
+    if (hgt < 24) continue;
+    // 以峰顶为心的径向渐淡：近峰脊浓，往右、往下都淡去
+    const a = alpha * (snowy ? 0.1 : 0.17);
+    const g = ctx.createRadialGradient(c.x + c.w * 0.1, top, 0, c.x + c.w * 0.1, top, Math.max(c.w * 1.1, hgt * 0.95));
+    g.addColorStop(0, rgba(ink, a));
+    g.addColorStop(0.5, rgba(ink, a * 0.5));
+    g.addColorStop(1, rgba(ink, 0));
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(c.x - c.w * 0.04, top);
+    // 背光面的左缘斜向山脚，像一道山梁的阴影
+    ctx.quadraticCurveTo(c.x + c.w * 0.14, top + hgt * 0.55, c.x + c.w * 0.05, baseY);
+    ctx.lineTo(c.x + c.w * 1.4, baseY);
+    ctx.lineTo(c.x + c.w * 1.4, top - 4);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // 内层山脊：每座峰前另起一道矮些、错开半个身位的山梁，像前山叠着后山。
+  // 山梁的峰位、高矮、宽窄各自不同，不是外轮廓的复写；外轮廓的细碎起伏留一半，笔意才一致
+  const smooth = [];
+  const R = 7; // 前后各 7 个采样点（约 20px）取平均
+  for (let i = 0; i < pts.length; i++) {
+    let sum = 0;
+    let n = 0;
+    for (let j = Math.max(0, i - R); j <= Math.min(pts.length - 1, i + R); j++) {
+      sum += pts[j][1];
+      n++;
+    }
+    smooth.push(sum / n);
+  }
+  for (let k = 0; k < folds; k++) {
+    const humps = centers
+      .filter((c) => baseY - ridge.at(c.x) > 40)
+      .map((c) => {
+        const hgt = baseY - ridge.at(c.x);
+        return {
+          x: c.x + (rng() < 0.5 ? -1 : 1) * c.w * (0.18 + rng() * 0.3),
+          h: hgt * (0.62 - k * 0.16 + rng() * 0.14),
+          w: c.w * (0.55 + rng() * 0.35),
+          lean: (rng() - 0.5) * 0.5, // 一侧陡、一侧缓
+        };
+      });
+    if (!humps.length) continue;
+    const inner = pts.map(([x], i) => {
+      let rise = 0;
+      for (const m of humps) {
+        const d = (x - m.x) / (m.w * (x < m.x ? 1 - m.lean : 1 + m.lean));
+        rise = Math.max(rise, m.h * Math.exp(-Math.pow(Math.abs(d), 1.5) * 1.9)); // 峰头略尖，不成圆拱
+      }
+      const y = baseY - rise + (pts[i][1] - smooth[i]) * 0.8;
+      return [x, Math.max(y, pts[i][1] + 3)];
+    });
+    // 与外轮廓贴得太近、或太矮的地方不勾，免得像描了两遍边
+    const show = inner.map(([, y], i) => baseY - y > 28 && y - pts[i][1] > 10);
+    const a = alpha * (0.5 - k * 0.12);
+    // 下方压淡：与上一层拉开
+    ctx.fillStyle = paperPattern;
+    ctx.globalAlpha = snowy ? 0.42 : 0.2;
+    ctx.beginPath();
+    ctx.moveTo(inner[0][0], bottomY);
+    for (const p of inner) ctx.lineTo(p[0], p[1] + 6);
+    ctx.lineTo(W, bottomY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    // 墨边：沿内脊向下几道，越往下越淡；只在够高的地方画（山脚处自然隐去）
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (let pass = 0; pass < 8; pass++) {
+      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = rgba(ink, a * 0.12 * Math.pow(1 - pass / 8, 1.5));
+      ctx.beginPath();
+      let pen = false;
+      inner.forEach(([x, y], i) => {
+        if (!show[i]) {
+          pen = false;
+          return;
+        }
+        if (pen) ctx.lineTo(x, y + pass * 1.7);
+        else ctx.moveTo(x, y + pass * 1.7);
+        pen = true;
+      });
+      ctx.stroke();
+    }
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = rgba(ink, a * 0.42);
+    ctx.beginPath();
+    let pen = false;
+    inner.forEach(([x, y], i) => {
+      // 勾线断断续续，像笔意未尽
+      if (!show[i] || rng() < 0.012) {
+        pen = false;
+        return;
+      }
+      if (pen) ctx.lineTo(x, y);
+      else ctx.moveTo(x, y);
+      pen = true;
+    });
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// 山脊上点几簇小树：一竖为干、一团为冠；雪中只剩枯枝
+function ridgeTrees(ctx, rng, ridge, { ink, alpha, count, bare }) {
+  const { pts, baseY } = ridge;
+  const W = pts[pts.length - 1][0];
+  const relief = baseY - ridge.minY;
+  for (let i = 0; i < count; i++) {
+    const cx = rng() * W;
+    if (baseY - ridge.at(cx) < relief * 0.35) continue;
+    const n = 3 + Math.floor(rng() * 5);
+    const size = 3 + rng() * 3 + relief * 0.012;
+    for (let j = 0; j < n; j++) {
+      const x = cx + (j - n / 2) * size * (0.9 + rng() * 0.6);
+      const y = ridge.at(x) + 1 + rng() * size * 0.4;
+      const h = size * (1.2 + rng() * 1.1);
+      const a = alpha * (0.45 + rng() * 0.35);
+      ctx.strokeStyle = rgba(ink, a);
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + (rng() - 0.5) * 1.2, y - h);
+      ctx.stroke();
+      if (bare) {
+        for (let b = 0; b < 3; b++) {
+          const by = y - h * (0.45 + b * 0.18);
+          const dir = b % 2 ? 1 : -1;
+          ctx.beginPath();
+          ctx.moveTo(x, by);
+          ctx.lineTo(x + dir * h * 0.3, by - h * 0.22);
+          ctx.stroke();
+        }
+      } else {
+        ctx.fillStyle = rgba(ink, a * 0.85);
+        ctx.beginPath();
+        ctx.ellipse(x, y - h * 0.78, size * (0.45 + rng() * 0.25), h * 0.38, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
   }
 }
 
@@ -650,5 +818,123 @@ export function drawLotus(ctx, rng, cx, cy, spread, count, ink, { blossom = true
       ctx.fill();
       ctx.restore();
     }
+  }
+}
+
+// 坡脚石：几块圆中带方的石头挨着，先以纸色衬底，再上淡墨（上浓下淡），
+// 勾出外廓，石面加两三道短皴，石顶点苔；石脚两三道水纹
+export function drawRocks(ctx, rng, x, y, s, ink, paper, { count = 3, dir = 1, alpha = 1, water = true, moss = true, snowy = false } = {}) {
+  const rocks = [];
+  for (let i = 0; i < count; i++) {
+    const r = s * (i === 0 ? 1 : 0.45 + rng() * 0.4);
+    rocks.push({ x: x + dir * (i === 0 ? 0 : (0.75 + rng() * 0.5) * s * i * 0.8), r, h: r * (0.78 + rng() * 0.32) });
+  }
+  // 后画大石，小石压在前面
+  rocks.sort((a, b) => b.r - a.r);
+  for (const k of rocks) {
+    const n = 7;
+    const pts = [];
+    // 一条从左脚起、经石顶、到右脚止的折线，顶部偏向一侧
+    const lean = (rng() - 0.5) * 0.5;
+    for (let i = 0; i <= n; i++) {
+      const t = i / n;
+      const ang = Math.PI * (1 - t);
+      const bump = 1 + (rng() - 0.5) * 0.22;
+      pts.push([k.x + Math.cos(ang) * k.r * bump + lean * k.r * Math.sin(ang), y - Math.sin(ang) * k.h * bump]);
+    }
+    pts[0][1] = y;
+    pts[n][1] = y;
+    const path = () => {
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) {
+        const [px, py] = pts[i - 1];
+        const [qx, qy] = pts[i];
+        ctx.quadraticCurveTo(px, py, (px + qx) / 2, (py + qy) / 2);
+      }
+      ctx.lineTo(pts[n][0], pts[n][1]);
+      ctx.closePath();
+    };
+    ctx.fillStyle = paper;
+    ctx.globalAlpha = alpha;
+    path();
+    ctx.fill();
+    const g = ctx.createLinearGradient(0, y - k.h, 0, y);
+    // 雪中石顶留白，墨积在下半
+    g.addColorStop(0, rgba(ink, (snowy ? 0.03 : 0.34) * alpha));
+    g.addColorStop(1, rgba(ink, (snowy ? 0.3 : 0.1) * alpha));
+    ctx.fillStyle = g;
+    ctx.globalAlpha = 1;
+    path();
+    ctx.fill();
+    // 石分三面：一道从石顶斜下的分界，背光那面再罩一层墨
+    const top = pts[Math.round(n / 2 + (lean > 0 ? -1 : 1))];
+    const foot = [k.x + dir * k.r * (0.1 + rng() * 0.2), y];
+    ctx.save();
+    path();
+    ctx.clip();
+    ctx.fillStyle = rgba(ink, (snowy ? 0.12 : 0.2) * alpha);
+    ctx.beginPath();
+    ctx.moveTo(top[0], top[1] - 2);
+    ctx.quadraticCurveTo(top[0] + dir * k.r * 0.05, (top[1] + y) / 2, foot[0], foot[1] + 2);
+    ctx.lineTo(k.x + dir * k.r * 2, y + 2);
+    ctx.lineTo(k.x + dir * k.r * 2, top[1] - k.h);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+    brushStroke(ctx, [top, [top[0] + dir * k.r * 0.05, (top[1] + y) / 2], foot], (t) => Math.max(0.5, k.r * 0.06 * (1 - t * 0.8)), rgba(ink, 0.5 * alpha));
+    // 外廓：上缘粗重、两脚收细
+    brushStroke(ctx, pts, (t) => Math.max(0.6, k.r * 0.1 * Math.sin(Math.PI * (0.12 + t * 0.76))), rgba(ink, 0.66 * alpha));
+    // 石面短皴：从顶向下的弯笔
+    ctx.lineCap = 'round';
+    for (let j = 0; j < 3; j++) {
+      const sx = k.x + (rng() - 0.5) * k.r * 1.1;
+      const sy = y - k.h * (0.55 + rng() * 0.3);
+      ctx.strokeStyle = rgba(ink, (0.25 + rng() * 0.2) * alpha);
+      ctx.lineWidth = 0.6 + rng() * 0.8;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.quadraticCurveTo(sx + (rng() - 0.5) * k.r * 0.3, sy + k.h * 0.25, sx + (rng() - 0.3) * k.r * 0.35, sy + k.h * (0.35 + rng() * 0.2));
+      ctx.stroke();
+    }
+    if (moss && !snowy) {
+      for (let j = 0; j < 3 + rng() * 3; j++) {
+        const t = 0.25 + rng() * 0.5;
+        const p = pts[Math.round(t * n)];
+        ctx.fillStyle = rgba(ink, (0.6 + rng() * 0.3) * alpha);
+        ctx.beginPath();
+        ctx.ellipse(p[0] + (rng() - 0.5) * 4, p[1] + 1, 1 + rng() * k.r * 0.05, 0.8 + rng() * k.r * 0.03, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+  if (water) {
+    ctx.lineCap = 'round';
+    for (let j = 0; j < 3; j++) {
+      const w = s * (1.6 - j * 0.35) * (0.8 + rng() * 0.4);
+      const cx = x + dir * s * 0.5 + (rng() - 0.5) * s * 0.6;
+      ctx.strokeStyle = rgba(ink, (0.32 - j * 0.08) * alpha);
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.moveTo(cx - w / 2, y + 2 + j * s * 0.16);
+      ctx.quadraticCurveTo(cx, y + 1 + j * s * 0.16 + (rng() - 0.5) * 2, cx + w / 2, y + 2 + j * s * 0.16);
+      ctx.stroke();
+    }
+  }
+}
+
+// 一丛水草或坡草：几片细叶从一处生出，向外弯垂，尖细根粗
+export function drawReeds(ctx, rng, x, y, h, color, { blades = 7, lean = 0, alpha = 0.75 } = {}) {
+  for (let i = 0; i < blades; i++) {
+    const t = blades > 1 ? i / (blades - 1) - 0.5 : 0;
+    const len = h * (0.55 + rng() * 0.5) * (1 - Math.abs(t) * 0.5);
+    const ang = -Math.PI / 2 + t * 1.5 + lean + (rng() - 0.5) * 0.25;
+    const droop = (t + lean * 0.6 + (rng() - 0.5) * 0.2) * len * 0.5;
+    const pts = [];
+    for (let k = 0; k <= 8; k++) {
+      const u = k / 8;
+      pts.push([x + t * 4 + Math.cos(ang) * len * u + droop * u * u, y + Math.sin(ang) * len * u + Math.abs(droop) * u * u * 0.6]);
+    }
+    brushStroke(ctx, pts, (u) => Math.max(0.35, h * 0.045 * (1 - u)), rgba(color, alpha * (0.7 + rng() * 0.3)));
   }
 }

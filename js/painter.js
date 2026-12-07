@@ -4,6 +4,7 @@ import { placeColophons, signature } from './colophon.js';
 import {
   rgba, makeRidge, paintMountain, drawPine, drawLeafTree, drawBamboo, drawBlossomBranch,
   drawPavilion, drawCottage, drawBridge, drawFigure, drawSeal, brushStroke, drawHorse, drawLotus,
+  drawRocks, drawReeds,
 } from './brush.js';
 
 export const FONT = '"Ma Shan Zheng","Zhi Mang Xing","STKaiti","KaiTi","Kaiti SC","楷体",serif';
@@ -99,6 +100,9 @@ export class Scene {
     this.items = [];
     const rng = mulberry32(parsed.seed);
     this.rng = rng;
+    // 细处（纸晕、山褶、坡石、水草）另用一路随机数：添了细节，构图仍与原来一样
+    const detail = mulberry32(parsed.seed ^ 0x2c1b3c6d);
+    this.detail = detail;
     const U = Math.min(W, H * 1.4); // 构图基准尺度
 
     const winter = season === 'winter' || tags.snow;
@@ -123,6 +127,20 @@ export class Scene {
     sky.addColorStop(1, rgba(pal.bottom, 1));
     paper.fillStyle = sky;
     paper.fillRect(0, 0, W, H);
+    // 宣纸的晕：几团极淡的深浅斑，大小不一，像纸受过潮、墨气渗过
+    for (let i = 0; i < 9; i++) {
+      const x = detail() * W;
+      const y = detail() * H;
+      const r = Math.max(W, H) * (0.08 + detail() * 0.22);
+      const g = paper.createRadialGradient(x, y, 0, x, y, r);
+      const c = detail() < 0.65 ? ink : [255, 255, 250];
+      const a = c === ink ? 0.012 + detail() * 0.016 : 0.05 + detail() * 0.05;
+      g.addColorStop(0, rgba(c, a));
+      g.addColorStop(0.6, rgba(c, a * 0.45));
+      g.addColorStop(1, rgba(c, 0));
+      paper.fillStyle = g;
+      paper.fillRect(x - r, y - r, r * 2, r * 2);
+    }
     this.grain(paper.canvas, rng);
     for (let i = 0; i < 260; i++) {
       paper.strokeStyle = rgba(ink, 0.018 + rng() * 0.02);
@@ -225,11 +243,11 @@ export class Scene {
     } else if (bigMountains) {
       const nearSpread = bankSide < 0 ? [0.5, 1.05] : [-0.05, 0.5];
       layers.push({ height: H * 0.38, peaks: 4, alpha: 0.24, width: [0.06, 0.16], blur: 1.6 });
-      layers.push({ height: H * 0.3, peaks: 3, alpha: 0.45, width: [0.07, 0.17], cun: 120 });
-      layers.push({ height: H * 0.26, peaks: 2, alpha: 0.78, width: [0.06, 0.14], cun: 380, moss: 55, spread: nearSpread, near: true });
+      layers.push({ height: H * 0.3, peaks: 3, alpha: 0.45, width: [0.07, 0.17], cun: 120, folds: 1, trees: 4 });
+      layers.push({ height: H * 0.26, peaks: 2, alpha: 0.78, width: [0.06, 0.14], cun: 380, moss: 55, spread: nearSpread, near: true, folds: 2, trees: 3 });
     } else {
       layers.push({ height: H * 0.12, peaks: 4, alpha: 0.18, width: [0.1, 0.25], blur: 1.4 });
-      layers.push({ height: H * 0.1, peaks: 3, alpha: 0.32, width: [0.12, 0.3], cun: 40 });
+      layers.push({ height: H * 0.1, peaks: 3, alpha: 0.32, width: [0.12, 0.3], cun: 40, folds: 1, trees: 5 });
     }
     this.ridges = [];
     layers.forEach((spec, i) => {
@@ -250,12 +268,15 @@ export class Scene {
       const target = spec.blur ? this.scratch() : L;
       paintMountain(target, rng, ridge, {
         paperPattern,
+        detail: this.detail,
         ink,
         alpha: spec.alpha,
         bottomY: baseY + 2,
         cun: spec.cun || 0,
         moss: winter ? 0 : spec.moss || 0,
         snowy: winter && !dunes,
+        folds: dunes ? 0 : spec.folds || 0,
+        trees: dunes ? 0 : spec.trees || 0,
         tint: i > 0 || dunes ? tint : null,
       });
       if (spec.blur) {
@@ -582,11 +603,12 @@ export class Scene {
     const fg = this.layer(50, 2.1, 1.6);
     if (ground) {
       paintMountain(fg, rng, ground.ridge, {
-        paperPattern, ink, alpha: 0.92, bottomY: H + 10, cun: 260, moss: winter ? 0 : 40, snowy: winter, tint, edge: 1.2,
+        paperPattern, ink, alpha: 0.92, bottomY: H + 10, cun: 260, moss: winter ? 0 : 40, snowy: winter, tint, edge: 1.2, folds: tags.desert ? 0 : 2, detail: this.detail,
       });
     }
     if (!ground) return;
     const surf = (x) => ground.ridge.at(x) + 3;
+    if (!tags.desert) this.buildShore(this.detail, fg, ground, paperPattern, { winter, U });
     const highest = () => {
       let bx = ground.x0;
       let by = Infinity;
@@ -673,6 +695,46 @@ export class Scene {
       const white = winter || /梨|李|白梅|白花|雪/.test(parsed.text);
       const petal = /桃|杏/.test(parsed.text) ? [222, 120, 140] : [200, 58, 76];
       drawBlossomBranch(L, rng, W, H, -layout.textSide, ink, { petal, white });
+    }
+  }
+
+  // 坡岸的细处：岸脚临水几块石、一两丛水草；无水的坡上散几丛草
+  buildShore(rng, fg, ground, paperPattern, { winter, U }) {
+    const { W, H, ink, parsed, layout } = this;
+    const { waterY, bankSide } = layout;
+    const grass = { spring: [58, 88, 60], summer: [50, 80, 56], autumn: [116, 100, 66] }[parsed.season] || [96, 92, 84];
+    const { ridge } = ground;
+    if (waterY) {
+      // 岸线朝水的一侧，落在水面中下段的那一截
+      const dir = -bankSide;
+      const lo = waterY + (H - waterY) * 0.4;
+      const hi = H - (H - waterY) * 0.12;
+      const shore = [];
+      for (let x = 0; x <= W; x += 4) {
+        const y = ridge.at(x);
+        if (y > lo && y < hi && ridge.at(x + dir * 8) > y + 1) shore.push([x, y]);
+      }
+      if (!shore.length) return;
+      const pick = (t) => shore[clamp(Math.floor(t * shore.length), 0, shore.length - 1)];
+      const s = U * (0.032 + rng() * 0.012);
+      const [rx, ry] = pick(0.35 + rng() * 0.3);
+      drawRocks(fg, rng, rx + dir * s * 0.3, ry + s * 0.35, s, ink, paperPattern, { count: 2 + Math.floor(rng() * 2), dir, snowy: winter });
+      if (rng() < 0.6) {
+        const [qx, qy] = pick(0.8 + rng() * 0.15);
+        drawRocks(fg, rng, qx + dir * s * 0.2, qy + s * 0.3, s * 0.6, ink, paperPattern, { count: 2, dir, snowy: winter, moss: false });
+      }
+      const reeds = 1 + Math.floor(rng() * 2);
+      for (let i = 0; i < reeds; i++) {
+        const [gx, gy] = pick(i === 0 ? 0.15 + rng() * 0.15 : 0.55 + rng() * 0.2);
+        drawReeds(fg, rng, gx + dir * 3, gy + 4, U * (0.045 + rng() * 0.02), grass, { blades: 6 + Math.floor(rng() * 4), lean: dir * 0.25 });
+      }
+    } else {
+      const x0 = ground.x0;
+      const x1 = W * 0.95;
+      for (let i = 0; i < 3; i++) {
+        const x = x0 + rng() * (x1 - x0);
+        drawReeds(fg, rng, x, ridge.at(x) + 5, U * (0.025 + rng() * 0.015), grass, { blades: 5 + Math.floor(rng() * 3), lean: (rng() - 0.5) * 0.4, alpha: 0.6 });
+      }
     }
   }
 
