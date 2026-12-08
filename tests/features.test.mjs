@@ -253,3 +253,48 @@ test('改标注：选单里有图例的全部意象；雨、雪、星也能指�
   // 别的笔画也能指定为雨、雪
   assert.deepEqual(sketchTags([SHAPES.bird], W, H, { 0: 'rain' }).tags, { rain: 1 });
 });
+
+test('树与花、鸟与云：常见的几种易混画法', () => {
+  const w = 393;
+  const h = 640;
+  const tags = (strokes) => Object.keys(sketchTags(strokes, w, h).tags).sort().join('+');
+  const seg = (x0, y0, x1, y1, n = 20) => Array.from({ length: n + 1 }, (_, i) => [x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * i) / n]);
+  const arc = (cx, cy, rx, ry, a0, a1, n = 40) => Array.from({ length: n + 1 }, (_, i) => [cx + rx * Math.cos(a0 + ((a1 - a0) * i) / n), cy + ry * Math.sin(a0 + ((a1 - a0) * i) / n)]);
+  const lobes = (cx, cy, r, k, depth) => Array.from({ length: 161 }, (_, i) => {
+    const a = -Math.PI / 2 + (i / 160) * Math.PI * 2;
+    const m = 1 + depth * Math.abs(Math.sin((a * k) / 2));
+    return [cx + Math.cos(a) * r * m, cy + Math.sin(a) * r * m];
+  });
+  const humps = (x, y, width, n, ry) => Array.from({ length: n }, (_, k) => arc(x - width / 2 + (k + 0.5) * (width / n), y, width / n / 2, ry, Math.PI, 2 * Math.PI).slice(k ? 1 : 0)).flat();
+
+  // 小小一棵棒棒糖树：冠与干的比例像树
+  assert.equal(tags([seg(200, 420, 200, 375), arc(200, 360, 15, 15, Math.PI / 2, Math.PI * 2.5)]), 'tree');
+  // 大朵的花：花瓣圈 + 茎
+  assert.equal(tags([lobes(200, 380, 20, 6, 0.35), seg(200, 405, 200, 470)]), 'flower');
+  // 雏菊：花心一点、一圈花丝、下面一根茎（不是日，也不是雪）
+  const daisy = [arc(200, 380, 4, 4, 0, Math.PI * 2, 12), ...Array.from({ length: 8 }, (_, i) => {
+    const a = (i / 8) * Math.PI * 2;
+    return seg(200 + Math.cos(a) * 7, 380 + Math.sin(a) * 7, 200 + Math.cos(a) * 14, 380 + Math.sin(a) * 14, 4);
+  }), seg(200, 386, 200, 450)];
+  assert.equal(tags(daisy), 'flower');
+  // 茎上两片叶子：叶子不另算作舟或山
+  const leaf = (x, y, dir) => [...arc(x + dir * 9, y, 9, 4, Math.PI, 2 * Math.PI, 12), ...arc(x + dir * 9, y, 9, 4, 0, Math.PI, 12)];
+  assert.equal(tags([arc(200, 370, 8, 8, -Math.PI / 2, Math.PI * 1.5), seg(200, 378, 200, 450), leaf(200, 415, 1), leaf(200, 435, -1)]), 'flower');
+  // 五片花瓣围着花心：一朵花，不是雪
+  const five = [arc(200, 400, 3, 3, 0, Math.PI * 2, 10), ...Array.from({ length: 5 }, (_, i) => {
+    const a = (i / 5) * Math.PI * 2;
+    return arc(200 + Math.cos(a) * 7, 400 + Math.sin(a) * 7, 4, 4, 0, Math.PI * 2, 10);
+  })];
+  assert.equal(tags(five), 'flower');
+  // 干上几道枝杈：还是树
+  assert.equal(tags([seg(200, 480, 200, 330), seg(200, 370, 230, 345, 8), seg(200, 390, 170, 365, 8), seg(200, 410, 230, 385, 8), seg(200, 430, 170, 405, 8)]), 'tree');
+
+  // 展翅的鸟「︵︵」：大一些、扁一些也是鸟
+  assert.equal(tags([humps(200, 150, 110, 2, 14)]), 'bird');
+  assert.equal(tags([humps(200, 150, 50, 2, 4)]), 'bird');
+  // 云的花边「︵︵︵」：在高处是云，不是山
+  assert.equal(tags([humps(200, 140, 200, 3, 20)]), 'cloud');
+  assert.equal(tags([humps(200, 140, 200, 4, 16)]), 'cloud');
+  // 同样一串圆拱，画在中间、拱又高：是连绵的圆丘
+  assert.equal(tags([humps(200, 400, 260, 3, 50)]), 'mountain');
+});

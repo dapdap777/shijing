@@ -31,6 +31,88 @@ function turns(pts, tol) {
   return { peaks, valleys, first: dir };
 }
 
+// 竖直方向的拐点及其位置：[{ type: 'peak' | 'valley', i }]，峰是 y 最小处
+function extremes(pts, tol) {
+  const out = [];
+  let dir = 0;
+  let ext = pts[0][1];
+  let at = 0;
+  pts.forEach(([, y], i) => {
+    if (dir <= 0 && y > ext + tol) {
+      if (dir === -1) out.push({ type: 'peak', i: at });
+      dir = 1;
+      ext = y;
+      at = i;
+    } else if (dir >= 0 && y < ext - tol) {
+      if (dir === 1) out.push({ type: 'valley', i: at });
+      dir = -1;
+      ext = y;
+      at = i;
+    } else if ((dir === 1 && y > ext) || (dir === -1 && y < ext)) {
+      ext = y;
+      at = i;
+    }
+  });
+  return out;
+}
+
+// 一串拱：几个峰，尖角落在峰上还是谷里。
+// 「︵︵」「︵︵︵」拱顶圆、拱脚尖（飞鸟的双翅、云的花边）；山正相反，峰尖而谷缓
+function arches(c, angs, h) {
+  const ext = extremes(c, Math.max(1.2, h * 0.22));
+  const peaks = ext.filter((e) => e.type === 'peak');
+  if (peaks.length < 2) return null;
+  const inner = ext.filter((e) => e.type === 'valley' && e.i > peaks[0].i && e.i < peaks[peaks.length - 1].i);
+  const k = Math.max(1, Math.round(c.length * 0.035));
+  // 第 j 个点处转过的角是 angs[j - 1]
+  const sharp = (i) => {
+    let a = 0;
+    for (let j = Math.max(1, i - k); j <= Math.min(c.length - 2, i + k); j++) a += Math.abs(angs[j - 1] || 0);
+    return a;
+  };
+  const mean = (xs) => xs.reduce((a, e) => a + sharp(e.i), 0) / Math.max(1, xs.length);
+  return { humps: peaks.length, cuspy: inner.length > 0 && mean(inner) > mean(peaks) * 1.4 };
+}
+
+// 一圈有没有花瓣：从中心量出去的半径起伏有多深、起伏几回（花瓣圈起伏深而多，树冠、荷叶圆而匀）
+function lobed(c) {
+  const n = c.length;
+  if (n < 8) return { depth: 0, lobes: 0 };
+  const mx = c.reduce((a, p) => a + p[0], 0) / n;
+  const my = c.reduce((a, p) => a + p[1], 0) / n;
+  const raw = c.map((p) => dist(p, [mx, my]));
+  // 前后各一点平均，抹去手抖
+  const sm = raw.map((v, i) => (raw[(i - 1 + n) % n] + v + raw[(i + 1) % n]) / 3);
+  const mean = sm.reduce((a, v) => a + v, 0) / n;
+  // 再减去四分之一圈的滑动平均：手抖、画歪画扁是一圈里一两回的缓起伏，花瓣是一圈四五回以上的急起伏
+  const win = Math.max(2, Math.round(n / 8));
+  const r = sm.map((v, i) => {
+    let a = 0;
+    for (let j = -win; j <= win; j++) a += sm[(i + j + n) % n];
+    return v - a / (2 * win + 1) + mean;
+  });
+  const sorted = [...r].sort((a, b) => a - b);
+  const depth = (sorted[Math.floor(n * 0.95)] - sorted[Math.floor(n * 0.05)]) / Math.max(1, mean);
+  let lobes = 0;
+  let dir = 0;
+  // 一圈首尾相接：从最凹处数起，起笔落在花瓣尖上也不会少数一瓣
+  const lo = r.indexOf(sorted[0]);
+  const ring = [...r.slice(lo), ...r.slice(0, lo), r[lo]];
+  let ext = ring[0];
+  const tol = mean * 0.08;
+  for (const v of ring) {
+    if (dir <= 0 && v > ext + tol) {
+      dir = 1;
+      ext = v;
+    } else if (dir >= 0 && v < ext - tol) {
+      if (dir === 1) lobes++;
+      dir = -1;
+      ext = v;
+    } else if ((dir === 1 && v > ext) || (dir === -1 && v < ext)) ext = v;
+  }
+  return { depth, lobes };
+}
+
 // 水平方向来回的次数（画树、画竹的之字形）
 function xTurns(pts, tol) {
   let n = 0;
@@ -164,7 +246,8 @@ export function classifyStroke(points, W, H) {
   const top = pts.reduce((a, p) => (p[1] < a[1] ? p : a), pts[0]);
   const right = pts.reduce((a, p) => (p[0] > a[0] ? p : a), pts[0]);
   // lean：鸟与舟的倾向，负为鸟、正为舟，整幅图里再参考水面的位置
-  const out = (kind, lean) => ({ kind, label: SKETCH_LABELS[kind], box, cx, cy, lean, anchor: kind === 'water' || kind === 'cloud' ? right : top });
+  let petals = false;
+  const out = (kind, lean) => ({ kind, label: SKETCH_LABELS[kind], box, cx, cy, lean, straight, petals, anchor: kind === 'water' || kind === 'cloud' ? right : top });
 
   // 点：雪、星
   if (size < U * 0.03) return out('dot');
@@ -176,6 +259,10 @@ export function classifyStroke(points, W, H) {
   const laps = Math.abs(T.signed) / (Math.PI * 2);
   const round = w / Math.max(1, h);
   const t = turns(pts, Math.max(4, size * 0.12));
+  if (closed) {
+    const lb = lobed(resample(pts, Math.max(1.5, size * 0.02)));
+    petals = lb.lobes >= 4 && lb.depth > 0.23;
+  }
 
   // 团团转了好几圈（螺旋、涂实）：圆的在高处是日、低处是荷，扁的是云纹
   if (laps >= 1.6) {
@@ -214,6 +301,20 @@ export function classifyStroke(points, W, H) {
   }
   // 开口朝左或朝右的一弯（大半个圆）：月牙
   if (laps >= 0.45 && round < 1.35 && Math.abs(end[1] - start[1]) > Math.abs(end[0] - start[0]) && cy < 0.6) return out('moon');
+
+  // 一串圆拱、拱脚是尖的（︵︵、︵︵︵）：两拱是展翅的飞鸟，三拱以上是云的花边（画在低处是浪）
+  if (!closed && w > h * 1.4) {
+    // 小小一笔（手机上的远鸟只有指甲大）粗采样只剩七八个点，拱会漏掉：拱另在细一些的采样上量
+    const fine = size < 120 ? resample(pts, Math.max(1, size * 0.025)) : c;
+    const arch = arches(fine, fine === c ? T.angs : turning(fine).angs, h);
+    const lowEnds = start[1] > minY + h * 0.35 && end[1] > minY + h * 0.35;
+    if (arch?.cuspy && lowEnds) {
+      if (arch.humps === 2 && w < U * 0.4) return out('bird', -2);
+      // 三拱以上：画在高处是云；不在高处、拱又高的是连绵的圆丘；扁扁的低处是浪
+      const aspect = h / (w / arch.humps);
+      if (arch.humps >= 3) return out(cy < 0.4 ? 'cloud' : aspect >= 0.45 ? 'mountain' : cy > 0.55 ? 'water' : 'cloud');
+    }
+  }
 
   // 短而直的斜线：雨丝
   if (straight > 0.85 && size < U * 0.12 && h > w * 0.6) return out('slash');
@@ -269,31 +370,95 @@ export function sketchTags(strokes, W, H, forced = {}) {
       && inBox(o, m.box) && o.box.y + o.box.h > m.box.y - m.box.h * 0.3 && o.box.y + o.box.h < m.box.y + m.box.h * 1.2 && o.box.y < m.box.y);
     drop(parts);
   }
-  // 圈的四周一圈短线：光芒四射的日
+  const U = Math.min(W, H);
+  const sizeOf = (o) => Math.max(o.box.w, o.box.h, 3);
+  const center = (o) => [o.box.x + o.box.w / 2, o.box.y + o.box.h / 2];
+  const isStem = (o) => o.kind === 'tree' || o.kind === 'slash' || (!o.kind && o.box.h > o.box.w * 1.5);
+  // 挤在一处的四五笔小画（花瓣、花蕊、一圈短短的花丝）：是一朵花，不是雪
+  {
+    const small = marks.filter((o) => !o.forced && ['dot', 'flower', 'slash', 'bird', 'boat', 'moon', null].includes(o.kind) && sizeOf(o) < U * 0.07);
+    const group = small.map((_, i) => i);
+    const find = (i) => (group[i] === i ? i : (group[i] = find(group[i])));
+    small.forEach((a, i) => small.forEach((b, j) => {
+      if (j > i && dist(center(a), center(b)) < 1.6 * Math.max(sizeOf(a), sizeOf(b))) group[find(i)] = find(j);
+    }));
+    const clusters = {};
+    small.forEach((o, i) => (clusters[find(i)] ||= []).push(o));
+    for (const members of Object.values(clusters)) {
+      if (members.length < 4) continue;
+      const x0 = Math.min(...members.map((o) => o.box.x));
+      const y0 = Math.min(...members.map((o) => o.box.y));
+      const x1 = Math.max(...members.map((o) => o.box.x + o.box.w));
+      const y1 = Math.max(...members.map((o) => o.box.y + o.box.h));
+      if (Math.max(x1 - x0, y1 - y0) > U * 0.15) continue;
+      // 树干从中间穿过的，是枝杈
+      const [gx, gy] = [(x0 + x1) / 2, (y0 + y1) / 2];
+      if (marks.some((o) => !members.includes(o) && o.kind === 'tree' && gx > o.box.x - 8 && gx < o.box.x + o.box.w + 8 && gy > o.box.y && gy < o.box.y + o.box.h)) continue;
+      // 围着一个大圈的是日的光芒，留给下面去认
+      const ring = marks.some((o) => !members.includes(o) && ['moon', 'sun', 'lotus', 'flower'].includes(o.kind) && sizeOf(o) > (x1 - x0) * 0.4
+        && center(o)[0] > x0 && center(o)[0] < x1 && center(o)[1] > y0 && center(o)[1] < y1);
+      if (ring) continue;
+      const head = members.reduce((a, o) => (sizeOf(o) > sizeOf(a) ? o : a));
+      Object.assign(head, { kind: 'flower', box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, petals: true, anchor: [(x0 + x1) / 2, y0] });
+      label(head);
+      drop(members.filter((o) => o !== head));
+    }
+  }
+  // 圈的四周一圈短线：光芒四射的日；圈下有茎，就是一朵雏菊
   for (const m of marks.filter((o) => o.kind === 'moon' || o.kind === 'lotus' || o.kind === 'flower')) {
     const r = Math.max(m.box.w, m.box.h) / 2;
-    const [mx, my] = [m.box.x + m.box.w / 2, m.box.y + m.box.h / 2];
-    const rays = marks.filter((o) => o !== m && !o.forced && ['dot', 'slash', 'tree', 'water', 'cloud', 'bird', null].includes(o.kind) && Math.max(o.box.w, o.box.h) < r * 1.6
+    const [mx, my] = center(m);
+    const stem = marks.find((o) => o !== m && isStem(o) && o.box.h > r * 1.5 && Math.abs(center(o)[0] - mx) < r * 1.2 && o.box.y > my && o.box.y - (m.box.y + m.box.h) < r * 1.8);
+    const rays = marks.filter((o) => o !== m && o !== stem && !o.forced && ['dot', 'slash', 'tree', 'water', 'cloud', 'bird', null].includes(o.kind) && Math.max(o.box.w, o.box.h) < r * 1.6
       && Math.hypot(o.box.x + o.box.w / 2 - mx, o.box.y + o.box.h / 2 - my) < r * 2.4);
     if (rays.length >= 3 && !m.forced) {
-      m.kind = 'sun';
+      if (stem) {
+        // 花丝与花心合成一朵花，茎留给下面去配
+        const xs = [m, ...rays];
+        const x0 = Math.min(...xs.map((o) => o.box.x));
+        const y0 = Math.min(...xs.map((o) => o.box.y));
+        const x1 = Math.max(...xs.map((o) => o.box.x + o.box.w));
+        const y1 = Math.max(...xs.map((o) => o.box.y + o.box.h));
+        Object.assign(m, { kind: 'flower', rays: true, box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } });
+      } else m.kind = 'sun';
       label(m);
       drop(rays);
     }
   }
-  // 竖线顶上一个圈：大的是树冠，小的是一朵花
-  const stems = marks.filter((o) => o.kind === 'tree' || o.kind === 'slash' || (!o.kind && o.box.h > o.box.w * 1.5));
+  // 竖线顶上一个头：树冠还是花朵，几样线索合起来看——
+  // 花瓣、花丝、茎上的叶子偏向花；直直的枝杈偏向树；头小、茎相对长偏向花，头大偏向树
+  const stems = marks.filter(isStem);
   for (const m of stems) {
+    if (!marks.includes(m)) continue;
     const top = m.box.y;
     const crown = marks.find((o) => o !== m && !o.forced && ['moon', 'sun', 'lotus', 'flower', 'cloud', 'mountain', null].includes(o.kind)
       && Math.abs(m.box.x + m.box.w / 2 - (o.box.x + o.box.w / 2)) < o.box.w * 0.6 && Math.abs(o.box.y + o.box.h - top) < Math.max(o.box.h * 0.45, 8) && o.box.y < top);
     if (!crown) continue;
+    const d = sizeOf(crown);
+    const L = m.box.h;
+    const sx = m.box.x + m.box.w / 2;
+    // 茎两旁的小画：弯的、闭合的是叶，直的是枝
+    const side = marks.filter((o) => o !== m && o !== crown && !o.forced && sizeOf(o) < Math.max(L * 0.6, d)
+      && Math.abs(center(o)[0] - sx) < L * 0.5 && center(o)[1] > top - d * 0.2 && center(o)[1] < m.box.y + m.box.h
+      && o.box.x < sx + 6 + L * 0.05 + o.box.w && o.box.x + o.box.w > sx - 6 - L * 0.05 - o.box.w);
+    const leaves = side.filter((o) => (o.straight ?? 1) < 0.85);
+    const twigs = side.filter((o) => (o.straight ?? 1) >= 0.85);
+    let score = 0;
+    if (crown.petals) score += 2;
+    if (crown.rays) score += 2;
+    if (leaves.length) score += 2;
+    if (twigs.length) score -= 2;
+    if (d < U * 0.06) score += 1.5;
+    else if (d > U * 0.15) score -= 1.5;
+    const ratio = d / Math.max(1, L);
+    if (ratio < 0.5) score += 1;
+    else if (ratio > 0.65) score -= 1;
     if (!m.forced) {
-      m.kind = Math.max(crown.box.w, crown.box.h) < Math.min(W, H) * 0.1 ? 'flower' : 'tree';
+      m.kind = score > 0 || (score === 0 && d < U * 0.1) ? 'flower' : 'tree';
       label(m);
       m.anchor = [crown.box.x + crown.box.w / 2, crown.box.y];
     }
-    drop([crown]);
+    drop([crown, ...(m.kind === 'flower' ? side : [])]);
   }
   // 贴着树干的几笔短画：枝桠
   for (const m of marks.filter((o) => o.kind === 'tree')) {
