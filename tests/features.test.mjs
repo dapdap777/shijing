@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { termDate, currentTerm, JIEQI, JIEQI_NAMES } from '../js/jieqi.js';
 import { sealText, sealLayout, encodeSeal, decodeSeal } from '../js/seal.js';
-import { classifyStroke, sketchTags, matchPoems, SKETCH_GUIDE, guideStrokes } from '../js/sketch.js';
+import { classifyStroke, sketchTags, matchPoems, SKETCH_GUIDE, SKETCH_PICK, guideStrokes } from '../js/sketch.js';
 import { parsePoem, withOverrides } from '../js/parser.js';
 import { POEMS, CATS, findPoem } from '../js/poems.js';
 
@@ -228,4 +228,28 @@ test('画法图例：每种示范画法，在电脑、手机、平板的画板�
       assert.deepEqual(Object.keys(tags).sort(), want, `${w}x${h} ${g.label}: ${JSON.stringify(tags)}`);
     }
   }
+});
+
+test('改标注：选单里有图例的全部意象；雨、雪、星也能指定，点与斜丝整组跟着改', () => {
+  for (const g of SKETCH_GUIDE) assert.ok(SKETCH_PICK.includes(g.key), `选单缺「${g.label}」`);
+  const dot = (x, y) => [[x, y], [x + 0.5, y + 0.5]];
+  const three = [dot(200, 200), dot(500, 300), dot(800, 250)];
+  // 三个点还不够数：不算雪，但标「?」可点
+  let r = sketchTags(three, W, H);
+  assert.deepEqual(r.tags, {});
+  assert.ok(r.marks.every((m) => m.label === '?'));
+  // 指定其中一点为雪：三点都是雪
+  assert.deepEqual(sketchTags(three, W, H, { 1: 'snow' }).tags, { snow: 3 });
+  // 满纸的点认作雪，改其中一点为星：整组都是星
+  const five = [...three, dot(300, 600), dot(700, 650)];
+  assert.deepEqual(sketchTags(five, W, H).tags, { snow: 5 });
+  assert.deepEqual(sketchTags(five, W, H, { 0: 'star' }).tags, { star: 5 });
+  // 改为「不算」：整组作罢
+  assert.deepEqual(sketchTags(five, W, H, { 2: 'none' }).tags, {});
+  // 两道斜丝不够数，指定为雨就算
+  const two = [line(400, 300, 410, 340), line(460, 300, 470, 340)];
+  assert.deepEqual(sketchTags(two, W, H).tags, {});
+  assert.deepEqual(sketchTags(two, W, H, { 0: 'rain' }).tags, { rain: 2 });
+  // 别的笔画也能指定为雨、雪
+  assert.deepEqual(sketchTags([SHAPES.bird], W, H, { 0: 'rain' }).tags, { rain: 1 });
 });

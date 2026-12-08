@@ -96,7 +96,7 @@ function polygonArea(pts) {
 
 export const SKETCH_LABELS = {
   moon: '月', sun: '日', mountain: '山', water: '水', cloud: '云', bird: '鸟', boat: '舟',
-  tree: '树', flower: '花', lotus: '荷', dot: '点', slash: '丝',
+  tree: '树', flower: '花', lotus: '荷', rain: '雨', snow: '雪', star: '星', dot: '点', slash: '丝',
 };
 
 // 鸟还是舟：返回 [kind, lean]。看底是尖是平：∨、✓ 的转弯全挤在最低处的一个尖角上，
@@ -131,7 +131,7 @@ function birdOrBoat(pts, box, cy, U, c, angs) {
 }
 
 // 点标注时可选的意象：认错、认不出，都能自己指定；none 为「这笔不算」
-export const SKETCH_PICK = ['moon', 'sun', 'mountain', 'water', 'cloud', 'bird', 'boat', 'tree', 'flower', 'lotus', 'none'];
+export const SKETCH_PICK = ['moon', 'sun', 'mountain', 'water', 'cloud', 'bird', 'boat', 'tree', 'flower', 'lotus', 'rain', 'snow', 'star', 'none'];
 
 // 认一笔：points 为 [[x, y], ...]（画布坐标），W、H 为画布尺寸
 export function classifyStroke(points, W, H) {
@@ -249,9 +249,11 @@ export function classifyStroke(points, W, H) {
 // 整幅草图 → 意象（含数量），点多是雪，斜线多是雨
 // forced：{ 第几笔: 意象 }，用户点标注改过的笔画，以用户为准
 export function sketchTags(strokes, W, H, forced = {}) {
+  const dropped = new Set(); // 被指定为「不算」的笔画原本认成什么：点、丝整组一起作罢
   let marks = strokes.map((s, i) => {
     const m = classifyStroke(s, W, H);
     if (m) m.i = i;
+    if (m && forced[i] === 'none') dropped.add(m.kind);
     if (m && forced[i]) {
       const none = forced[i] === 'none';
       Object.assign(m, { kind: none ? null : forced[i], label: none ? '' : SKETCH_LABELS[forced[i]], forced: true, ignored: none, lean: null, hull: false });
@@ -334,20 +336,34 @@ export function sketchTags(strokes, W, H, forced = {}) {
     label(m);
   }
   const tags = {};
-  const add = (k) => (tags[k] = (tags[k] || 0) + 1);
-  const dots = marks.filter((m) => m.kind === 'dot');
-  const slashes = marks.filter((m) => m.kind === 'slash');
-  for (const m of marks) if (m.kind !== 'dot' && m.kind !== 'slash') add(m.kind);
-  if (dots.length >= 4) {
-    // 点在上半是星，满纸都有是雪
+  const add = (k, n = 1) => (tags[k] = (tags[k] || 0) + n);
+  const GROUPED = ['dot', 'slash', 'rain', 'snow', 'star'];
+  for (const m of marks) if (!GROUPED.includes(m.kind)) add(m.kind);
+  // 点与斜丝成组算。一组里有一笔被指定过，整组跟着改：把「雪」标注改成「星」，所有的点都是星
+  const dots = dropped.has('dot') ? [] : marks.filter((m) => m.kind === 'dot');
+  const slashes = dropped.has('slash') ? [] : marks.filter((m) => m.kind === 'slash');
+  const picked = (k) => marks.filter((m) => m.forced && m.kind === k).length;
+  for (const k of ['rain', 'snow', 'star']) if (picked(k)) add(k, picked(k));
+  // 点：指定过就听用户的；否则四点以上才算，在上半、又有月是星，满纸都有是雪
+  let dotKind = picked('star') ? 'star' : picked('snow') ? 'snow' : null;
+  if (!dotKind && dots.length >= 4) {
     const high = dots.filter((d) => d.cy < 0.45).length;
-    tags[high > dots.length * 0.8 && tags.moon ? 'star' : 'snow'] = dots.length;
+    dotKind = high > dots.length * 0.8 && tags.moon ? 'star' : 'snow';
   }
-  if (slashes.length >= 3) tags.rain = slashes.length;
-  // 给每一笔一个可见的标注
-  for (const m of dots) m.label = tags.snow ? '雪' : tags.star ? '星' : '';
-  for (const m of slashes) m.label = tags.rain ? '雨' : '';
-  return { tags, marks: [...marks, ...unknown] };
+  if (dotKind && dots.length) add(dotKind, dots.length);
+  // 斜丝：三道以上是雨；指定过「雨」也算
+  const rainy = picked('rain') > 0 || slashes.length >= 3;
+  if (rainy && slashes.length) add('rain', slashes.length);
+  // 每组只标一个字（画板上按字去重）；不够数、还说不准的标「?」，点开可指定
+  for (const m of dots) {
+    m.group = dotKind;
+    m.label = dotKind ? SKETCH_LABELS[dotKind] : '?';
+  }
+  for (const m of slashes) {
+    m.group = rainy ? 'rain' : null;
+    m.label = rainy ? '雨' : '?';
+  }
+  return { tags, marks: [...marks.filter((m) => (m.kind !== 'dot' && m.kind !== 'slash') || dots.includes(m) || slashes.includes(m)), ...unknown] };
 }
 
 // 诗里的意象 → 草图的意象

@@ -224,23 +224,25 @@ export class SketchPad {
     this.hits = [];
     for (const m of this.marks) {
       if (!m.label) continue;
-      if (m.kind === 'dot' || m.kind === 'slash') {
-        // 雨雪只标一次
-        if (placed.some((p) => p.label === m.label)) continue;
+      // 「?」的点与「?」的丝是两组，各标一个
+      const key = m.label === '?' ? `${m.kind}?` : m.label;
+      if (['dot', 'slash', 'rain', 'snow', 'star'].includes(m.kind)) {
+        // 雨、雪、星成组，只标一次
+        if (placed.some((p) => p.key === key)) continue;
       }
       const [ax, ay] = m.anchor;
       const x = Math.min(this.W - r - 4, ax + r * 1.4);
       const y = Math.max(r + 4, ay - r * 1.2);
-      placed.push({ label: m.label });
-      const unknown = !m.kind;
+      placed.push({ key });
+      const unknown = !m.kind || m.label === '?';
       ctx.fillStyle = unknown ? 'rgba(120,112,100,0.75)' : 'rgba(178,42,32,0.9)';
       ctx.beginPath();
       ctx.roundRect(x - r, y - r, r * 2, r * 2, 3);
       ctx.fill();
       ctx.fillStyle = '#f4eee0';
       ctx.fillText(m.label, x, y + 1);
-      // 除了雨雪，每个标注都可以点开改
-      if (m.kind !== 'dot' && m.kind !== 'slash') this.hits.push({ x, y, i: m.i, kind: m.kind });
+      // 每个标注都可以点开改；点、丝这一组以它们合起来的意象为准
+      this.hits.push({ x, y, i: m.i, kind: m.kind === 'dot' || m.kind === 'slash' ? m.group : m.kind });
     }
   }
 }
